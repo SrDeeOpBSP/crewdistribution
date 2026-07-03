@@ -402,9 +402,7 @@
     // SUMMARY
     // ==========================
 function renderSummary(data){
-      const selectedHQ = document.getElementById("hqFilter").value.toLowerCase();
-      
-      // Total Crew card reflects only active crew passed to dashboard
+      // Total Crew card reflects only active global crew properly filtered or default
       let totalCrewCount = data.length; 
 
       document.getElementById("totalCrew").textContent = totalCrewCount;
@@ -416,30 +414,26 @@ function renderSummary(data){
       const temporaryCount = data.filter(x => 
         (x.latest.allotmentType || "").toLowerCase() === "temporary"
       ).length;
-document.getElementById("permanentCount").textContent = permanentCount;
-document.getElementById("temporaryCount").textContent = temporaryCount;
-const tempCrewList = data.filter(x =>
-  (x.latest.allotmentType || "").toLowerCase() === "temporary"
-);
+      
+      document.getElementById("permanentCount").textContent = permanentCount;
+      document.getElementById("temporaryCount").textContent = temporaryCount;
+      
+      const tempCrewList = data.filter(x =>
+        (x.latest.allotmentType || "").toLowerCase() === "temporary"
+      );
 
-const tempCategoryMap = {};
+      const tempCategoryMap = {};
+      tempCrewList.forEach(x => {
+        const type = x.latest.crewType || "UNKNOWN";
+        tempCategoryMap[type] = (tempCategoryMap[type] || 0) + 1;
+      });
 
-tempCrewList.forEach(x => {
+      const breakupText = Object.entries(tempCategoryMap)
+        .map(([k,v]) => `${v} ${k}`)
+        .join(", ");
 
-  const type = x.latest.crewType || "UNKNOWN";
-
-  tempCategoryMap[type] =
-    (tempCategoryMap[type] || 0) + 1;
-});
-
-const breakupText = Object.entries(tempCategoryMap)
-  .map(([k,v]) => `${v} ${k}`)
-  .join(", ");
-
-document.getElementById("temporaryCategoryBreakup")
-  .textContent = breakupText
-  ? `(${breakupText})`
-  : "";
+      document.getElementById("temporaryCategoryBreakup").textContent = breakupText ? `(${breakupText})` : "";
+      
       document.getElementById("totalHQ").textContent = new Set(data.map(x => x.latest.hq)).size;
       document.getElementById("totalCLI").textContent = new Set(data.map(x => x.latest.cliName)).size;
 
@@ -450,8 +444,7 @@ document.getElementById("temporaryCategoryBreakup")
       document.getElementById("missingCLICount").textContent = missingCLI.length;
       document.getElementById("newCrewCount").textContent = newCrew.length;
       document.getElementById("newCLICount").textContent = newCLI.length;
-    }
-
+}
     // ==========================
     // DASHBOARD
     // ==========================
@@ -1334,38 +1327,19 @@ function getTemporaryBreakdown(list, mode){
     .map(([k,v]) => `${v} ${k}`)
     .join(", ");
 }
-   function filterData(){
+ function filterData(){
       const selectedHQ = document.getElementById("hqFilter").value.toLowerCase();
       const search = document.getElementById("searchBox").value.toLowerCase();
       
       // Strict allocation to use only active global processed crew
       let baseData = latestProcessedCrew;
 
+      // FIX: Filter strictly based on the crew's actual HQ, matching the table logic
       if(selectedHQ){
-        const allowedCLI = [];
-        const tempMap = {};
-        latestProcessedCrew.forEach(item => {
-          const cli = item.latest.cliName;
-          if(!tempMap[cli]) tempMap[cli] = [];
-          tempMap[cli].push(item);
-        });
-        Object.keys(tempMap).forEach(cli => {
-          const list = tempMap[cli];
-          const hqCount = {};
-          list.forEach(x => {
-            const hq = x.latest.hq || "Unknown";
-            hqCount[hq] = (hqCount[hq] || 0) + 1;
-          });
-          let originalHQ = "";
-          let maxHQ = 0;
-          Object.keys(hqCount).forEach(hq => {
-            if(hqCount[hq] > maxHQ){ maxHQ = hqCount[hq]; originalHQ = hq; }
-          });
-          if(originalHQ.toLowerCase() === selectedHQ){ allowedCLI.push(cli); }
-        });
-        baseData = latestProcessedCrew.filter(x => allowedCLI.includes(x.latest.cliName));
+        baseData = latestProcessedCrew.filter(x => (x.latest.hq || "").toLowerCase() === selectedHQ);
       }
 
+      // Search Box functionality
       const filtered = baseData.filter(item => {
         const matchSearch = item.latest.crewName.toLowerCase().includes(search) || 
                             item.latest.empCode.toLowerCase().includes(search) || 
@@ -1874,20 +1848,22 @@ function showSectionCrewPopup(title, hqName, sectionTypes, specificGrade = null)
   html += `</table>`;
   document.getElementById("popupList").innerHTML = html;
 
-  // Excel Download Trigger (CSV Format)
+  // Stable Blob Method for Excel/CSV Download
   document.getElementById("downloadExcelBtn").onclick = function() {
-    let csvContent = "data:text/csv;charset=utf-8,#,Crew Name,Crew ID,Category,Grade,HQ,CLI Name,Allotment Type\n";
+    let csvContent = "\uFEFF#,Crew Name,Crew ID,Category,Grade,HQ,CLI Name,Allotment Type\n";
     filteredCrew.forEach((c, idx) => {
       csvContent += `"${idx + 1}","${c.name}","${c.id}","${c.type}","${c.grade}","${c.hq}","${c.cli}","${c.allotment}"\n`;
     });
     
-    const encodedUri = encodeURI(csvContent);
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
+    link.setAttribute("href", url);
     link.setAttribute("download", `${hqName}_${title.replace(/\s+/g, '_')}_Crew_List.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 }
     function switchCLITable(type){
