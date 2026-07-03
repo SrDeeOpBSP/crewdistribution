@@ -1805,6 +1805,91 @@ function showTemporarySummaryPopup(){
 
   document.getElementById("popupList").innerHTML = html;
 }
+// ==========================================
+// FUNCTION TO SHOW SECTION CREW & DOWNLOAD EXCEL
+// ==========================================
+function showSectionCrewPopup(title, hqName, sectionTypes, specificGrade = null) {
+  document.getElementById("crewPopup").style.display = "flex";
+  document.getElementById("popupTitle").innerHTML = `${hqName} - ${title} Details`;
+
+  // Global active data ko filter karna
+  let data = latestProcessedCrew;
+  if (hqName !== "TOTAL") {
+    data = data.filter(x => (x.latest.hq || "").toLowerCase() === hqName.toLowerCase());
+  }
+
+  // Section types aur grades ke hisab se final filtering
+  let filteredCrew = data.filter(x => {
+    const typeMatch = sectionTypes.includes(x.latest.crewType);
+    const gradeMatch = specificGrade ? x.latest.crewGrade === specificGrade : true;
+    return typeMatch && gradeMatch;
+  }).map(x => ({
+    name: x.latest.crewName,
+    id: x.latest.crewId,
+    type: x.latest.crewType,
+    grade: x.latest.crewGrade,
+    hq: x.latest.hq,
+    cli: x.latest.cliName,
+    allotment: x.latest.allotmentType || "Permanent"
+  }));
+
+  if (filteredCrew.length === 0) {
+    document.getElementById("popupList").innerHTML = "No Crew Found in this Section.";
+    return;
+  }
+
+  // Popup HTML building with Download Button
+  let html = `
+    <div style="margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center;">
+      <span style="font-weight: 600; color: var(--text-muted);">Total Count: ${filteredCrew.length}</span>
+      <button id="downloadExcelBtn" style="background: var(--success); color: white; border: none; padding: 8px 16px; border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 12px;">
+        📥 Download Excel
+      </button>
+    </div>
+    <table style="width:100%; border-collapse:collapse; margin-top: 10px;">
+      <tr style="background: var(--primary); color: white;">
+        <th style="border:1px solid black; padding:6px;">#</th>
+        <th style="border:1px solid black; padding:6px;">Crew Name</th>
+        <th style="border:1px solid black; padding:6px;">Crew ID</th>
+        <th style="border:1px solid black; padding:6px;">Category</th>
+        <th style="border:1px solid black; padding:6px;">Grade</th>
+        <th style="border:1px solid black; padding:6px;">HQ</th>
+        <th style="border:1px solid black; padding:6px;">CLI Name</th>
+      </tr>
+  `;
+
+  filteredCrew.forEach((c, idx) => {
+    html += `
+      <tr>
+        <td style="border:1px solid black; padding:6px; text-align:center;">${idx + 1}</td>
+        <td style="border:1px solid black; padding:6px; text-align:left;">${c.name}</td>
+        <td style="border:1px solid black; padding:6px;">${c.id}</td>
+        <td style="border:1px solid black; padding:6px;">${c.type}</td>
+        <td style="border:1px solid black; padding:6px;">${c.grade}</td>
+        <td style="border:1px solid black; padding:6px;">${c.hq}</td>
+        <td style="border:1px solid black; padding:6px; text-align:left;">${c.cli}</td>
+      </tr>
+    `;
+  });
+  html += `</table>`;
+  document.getElementById("popupList").innerHTML = html;
+
+  // Excel Download Trigger (CSV Format)
+  document.getElementById("downloadExcelBtn").onclick = function() {
+    let csvContent = "data:text/csv;charset=utf-8,#,Crew Name,Crew ID,Category,Grade,HQ,CLI Name,Allotment Type\n";
+    filteredCrew.forEach((c, idx) => {
+      csvContent += `"${idx + 1}","${c.name}","${c.id}","${c.type}","${c.grade}","${c.hq}","${c.cli}","${c.allotment}"\n`;
+    });
+    
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", `${hqName}_${title.replace(/\s+/g, '_')}_Crew_List.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
+}
     function switchCLITable(type){
 
   currentCLITableView = type;
@@ -1899,10 +1984,33 @@ function showTemporarySummaryPopup(){
         grandLPA += lpA; grandLPB += lpB; grandLPC += lpC; grandLPTotal += lpTotal;
         grandSHT += sht; grandALP += alp; grandSALP += salp; grandALPTotal += alpTotal; grandTotal += total;
 
-        html += `<tr><td>${hq}</td><td>${lpA}</td><td>${lpB}</td><td>${lpC}</td><td>${lpTotal}</td><td>${sht}</td><td>${alp}</td><td>${salp}</td><td>${alpTotal}</td><td><b>${total}</b></td></tr>`;
+        html += `<tr>
+          <td>${hq}</td>
+          <td><span class="count-link" onclick="showSectionCrewPopup('LP-A Grade', '${hq}', ['LPM','LPP','LPG'], 'A')">${lpA}</span></td>
+          <td><span class="count-link" onclick="showSectionCrewPopup('LP-B Grade', '${hq}', ['LPM','LPP','LPG'], 'B')">${lpB}</span></td>
+          <td><span class="count-link" onclick="showSectionCrewPopup('LP-C Grade', '${hq}', ['LPM','LPP','LPG'], 'C')">${lpC}</span></td>
+          <td><span class="count-link" onclick="showSectionCrewPopup('LP TOTAL', '${hq}', ['LPM','LPP','LPG'])">${lpTotal}</span></td>
+          <td><span class="count-link" onclick="showSectionCrewPopup('SHT TOTAL', '${hq}', ['SHT','SSHT'])">${sht}</span></td>
+          <td><span class="count-link" onclick="showSectionCrewPopup('ALP Category', '${hq}', ['ALP'])">${alp}</span></td>
+          <td><span class="count-link" onclick="showSectionCrewPopup('SALP Category', '${hq}', ['SALP'])">${salp}</span></td>
+          <td><span class="count-link" onclick="showSectionCrewPopup('ALP TOTAL', '${hq}', ['ALP','SALP'])">${alpTotal}</span></td>
+          <td><span class="count-link" onclick="showSectionCrewPopup('GRAND TOTAL', '${hq}', ['LPM','LPP','LPG','SHT','SSHT','ALP','SALP'])"><b>${total}</b></span></td>
+        </tr>`;
       });
 
-      html += `<tr style="background:#dbeafe; font-weight:700;"><td>TOTAL</td><td>${grandLPA}</td><td>${grandLPB}</td><td>${grandLPC}</td><td>${grandLPTotal}</td><td>${grandSHT}</td><td>${grandALP}</td><td>${grandSALP}</td><td>${grandALPTotal}</td><td>${grandTotal}</td></tr></table></div>`;
+      // Grand Total Row for Grade Wise Table
+      html += `<tr style="background:#dbeafe; font-weight:700;">
+        <td>TOTAL</td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('LP-A Grade', 'TOTAL', ['LPM','LPP','LPG'], 'A')">${grandLPA}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('LP-B Grade', 'TOTAL', ['LPM','LPP','LPG'], 'B')">${grandLPB}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('LP-C Grade', 'TOTAL', ['LPM','LPP','LPG'], 'C')">${grandLPC}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('LP TOTAL', 'TOTAL', ['LPM','LPP','LPG'])">${grandLPTotal}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('SHT TOTAL', 'TOTAL', ['SHT','SSHT'])">${grandSHT}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('ALP Category', 'TOTAL', ['ALP'])">${grandALP}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('SALP Category', 'TOTAL', ['SALP'])">${grandSALP}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('ALP TOTAL', 'TOTAL', ['ALP','SALP'])">${grandALPTotal}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('GRAND TOTAL', 'TOTAL', ['LPM','LPP','LPG','SHT','SSHT','ALP','SALP'])">${grandTotal}</span></td>
+      </tr></table></div>`;
 
       // CATEGORY TABLE
       html += `
@@ -1932,10 +2040,33 @@ function showTemporarySummaryPopup(){
         grandLPM += lpm; grandLPP += lpp; grandLPG += lpg; grandLPAll += lpTotal;
         grandSHT2 += sht; grandALP2 += alp; grandSALP2 += salp; grandALPAll += alpTotal; grandFinal += total;
 
-        html += `<tr><td>${hq}</td><td>${lpm}</td><td>${lpp}</td><td>${lpg}</td><td>${lpTotal}</td><td>${sht}</td><td>${alp}</td><td>${salp}</td><td>${alpTotal}</td><td><b>${total}</b></td></tr>`;
+        html += `<tr>
+          <td>${hq}</td>
+          <td><span class="count-link" onclick="showSectionCrewPopup('LPM Category', '${hq}', ['LPM'])">${lpm}</span></td>
+          <td><span class="count-link" onclick="showSectionCrewPopup('LPP Category', '${hq}', ['LPP'])">${lpp}</span></td>
+          <td><span class="count-link" onclick="showSectionCrewPopup('LPG Category', '${hq}', ['LPG'])">${lpg}</span></td>
+          <td><span class="count-link" onclick="showSectionCrewPopup('LP TOTAL', '${hq}', ['LPM','LPP','LPG'])">${lpTotal}</span></td>
+          <td><span class="count-link" onclick="showSectionCrewPopup('SHT TOTAL', '${hq}', ['SHT','SSHT'])">${sht}</span></td>
+          <td><span class="count-link" onclick="showSectionCrewPopup('ALP Category', '${hq}', ['ALP'])">${alp}</span></td>
+          <td><span class="count-link" onclick="showSectionCrewPopup('SALP Category', '${hq}', ['SALP'])">${salp}</span></td>
+          <td><span class="count-link" onclick="showSectionCrewPopup('ALP TOTAL', '${hq}', ['ALP','SALP'])">${alpTotal}</span></td>
+          <td><span class="count-link" onclick="showSectionCrewPopup('GRAND TOTAL', '${hq}', ['LPM','LPP','LPG','SHT','SSHT','ALP','SALP'])"><b>${total}</b></span></td>
+        </tr>`;
       });
 
-      html += `<tr style="background:#dbeafe; font-weight:700;"><td>TOTAL</td><td>${grandLPM}</td><td>${grandLPP}</td><td>${grandLPG}</td><td>${grandLPAll}</td><td>${grandSHT2}</td><td>${grandALP2}</td><td>${grandSALP2}</td><td>${grandALPAll}</td><td>${grandFinal}</td></tr></table></div>`;
+      // Grand Total Row for Category Wise Table
+      html += `<tr style="background:#dbeafe; font-weight:700;">
+        <td>TOTAL</td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('LPM Category', 'TOTAL', ['LPM'])">${grandLPM}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('LPP Category', 'TOTAL', ['LPP'])">${grandLPP}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('LPG Category', 'TOTAL', ['LPG'])">${grandLPG}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('LP TOTAL', 'TOTAL', ['LPM','LPP','LPG'])">${grandLPAll}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('SHT TOTAL', 'TOTAL', ['SHT','SSHT'])">${grandSHT2}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('ALP Category', 'TOTAL', ['ALP'])">${grandALP2}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('SALP Category', 'TOTAL', ['SALP'])">${grandSALP2}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('ALP TOTAL', 'TOTAL', ['ALP','SALP'])">${grandALPAll}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('GRAND TOTAL', 'TOTAL', ['LPM','LPP','LPG','SHT','SSHT','ALP','SALP'])">${grandFinal}</span></td>
+      </tr></table></div>`;
 
       panel.innerHTML = html;
     }
