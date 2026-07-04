@@ -324,7 +324,7 @@
     // ==========================
     // PROCESS DATA
     // ==========================
-    function processData(rows){
+  function processData(rows){
       const records = rows.slice(1);
       const crewMap = {};
 
@@ -348,24 +348,31 @@
         crewMap[obj.empCode].allRecords.push(obj);
       });
 
+      const activeCrewObjects = [];
       Object.keys(crewMap).forEach(emp => {
-        const records = crewMap[emp].allRecords;
-        const latest = records[records.length - 1];
-        const hqHistory = [];
-        const cliHistory = [];
-        const crewIdHistory = [];
+        const empRecords = crewMap[emp].allRecords;
+        // Pure array ki sabse aakhri (latest) entry uthayenge
+        const latest = empRecords[empRecords.length - 1];
+        
+        if (latest.status === "ACTIVE") {
+          const hqHistory = [];
+          const cliHistory = [];
+          const crewIdHistory = [];
 
-        records.forEach(r => {
-          if(r.hq && !hqHistory.includes(r.hq)) hqHistory.push(r.hq);
-          if(r.cliName && !cliHistory.includes(r.cliName)) cliHistory.push(r.cliName);
-          if(r.crewId && !crewIdHistory.includes(r.crewId)) crewIdHistory.push(r.crewId);
-        });
+          empRecords.forEach(r => {
+            if(r.hq && !hqHistory.includes(r.hq)) hqHistory.push(r.hq);
+            if(r.cliName && !cliHistory.includes(r.cliName)) cliHistory.push(r.cliName);
+            if(r.crewId && !crewIdHistory.includes(r.crewId)) crewIdHistory.push(r.crewId);
+          });
 
-        crewMap[emp].latest = latest;
-        crewMap[emp].history = { hq: hqHistory, cli: cliHistory, crewId: crewIdHistory };
+          activeCrewObjects.push({
+            latest: latest,
+            history: { hq: hqHistory, cli: cliHistory, crewId: crewIdHistory }
+          });
+        }
       });
 
-      processedCrew = Object.values(crewMap);
+      processedCrew = activeCrewObjects;
       detectDateWiseChanges(records);
       populateHQDropdown();
 
@@ -378,7 +385,6 @@
         filterData();
       }
     }
-
     // ==========================
     // HQ DROPDOWN
     // ==========================
@@ -1365,40 +1371,29 @@ function getTemporaryBreakdown(list, mode){
     fetchData();
     setInterval(()=>{ fetchData(); },60000);
 
-   function detectDateWiseChanges(records){
+  function detectDateWiseChanges(records){
       missingCrew = [];
       newCrew = [];
       missingCLI = [];
       newCLI = [];
 
-      // ==========================
-      // LATEST RECORD OF EVERY EMP (Fixes Inactive Tracking)
-      // ==========================
+      // Row sequence ke hisab se absolute latest record nikalne ka solid logic
       const latestRecordMap = {};
       records.forEach(row => {
         const emp = row[4];
-        const dateStr = row[8];
-        if(!emp || !dateStr) return;
-
-        const currentTimestamp = new Date(dateStr).getTime();
-        if(!latestRecordMap[emp] || currentTimestamp >= new Date(latestRecordMap[emp][8]).getTime()){
-          latestRecordMap[emp] = row;
-        }
+        if(!emp) return;
+        // Jo row neeche aayegi, wo apne aap purani entry ko overwrite kar degi
+        latestRecordMap[emp] = row;
       });
 
-      // ==========================
-      // ONLY ACTIVE CREW FOR DASHBOARD & CLI COUNT
-      // ==========================
+      // Global variable updates to contain ONLY active crew
       const activeEmpCodes = Object.values(latestRecordMap)
         .filter(row => (row[11] || "ACTIVE").toUpperCase() === "ACTIVE")
         .map(row => row[4]);
 
-      // Global variable updates to contain ONLY active crew
       latestProcessedCrew = processedCrew.filter(x => activeEmpCodes.includes(x.latest.empCode));
 
-      // ==========================
-      // INACTIVE CREW POPULATION FROM LATEST STATUS
-      // ==========================
+      // INACTIVE Crew population (Exact 8 entries jo sheet ke last state mein hain)
       Object.values(latestRecordMap).forEach(row => {
         if((row[11] || "ACTIVE").toUpperCase() === "INACTIVE") {
           missingCrew.push({
@@ -1411,9 +1406,7 @@ function getTemporaryBreakdown(list, mode){
         }
       });
 
-      // ==========================
       // DATE WISE NEW CREW & CLI DETECTION
-      // ==========================
       const allDates = [...new Set(records.map(x => x[8]))]
         .filter(Boolean)
         .sort((a,b)=> new Date(a) - new Date(b));
@@ -1436,7 +1429,6 @@ function getTemporaryBreakdown(list, mode){
       const latestCLI = new Set(latestRows.map(x => x[6]).filter(Boolean));
       newCLI = [...latestCLI].filter(cli => !previousCLI.has(cli));
 
-      // Inactive CLI tracking
       const activeLatestCLISet = new Set(latestProcessedCrew.map(x => x.latest.cliName).filter(Boolean));
       missingCLI = [...previousCLI].filter(cli => !activeLatestCLISet.has(cli));
     }
