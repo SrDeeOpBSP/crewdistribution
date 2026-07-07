@@ -1372,66 +1372,80 @@ function getTemporaryBreakdown(list, mode){
     setInterval(()=>{ fetchData(); },60000);
 
   function detectDateWiseChanges(records){
-      missingCrew = [];
-      newCrew = [];
-      missingCLI = [];
-      newCLI = [];
+  missingCrew = [];
+  newCrew = [];
+  missingCLI = [];
+  newCLI = [];
 
-      // Row sequence ke hisab se absolute latest record nikalne ka solid logic
-      const latestRecordMap = {};
-      records.forEach(row => {
-        const emp = row[4];
-        if(!emp) return;
-        // Jo row neeche aayegi, wo apne aap purani entry ko overwrite kar degi
-        latestRecordMap[emp] = row;
-      });
+  // 1. Row sequence ke hisab se absolute latest record nikalne ka solid logic
+  const latestRecordMap = {};
+  records.forEach(row => {
+    const emp = row[4]; // EMP Code
+    if(!emp) return;
+    // Jo row neeche aayegi, wo apne aap purani entry ko overwrite kar degi
+    latestRecordMap[emp] = row;
+  });
 
-      // Global variable updates to contain ONLY active crew
-      const activeEmpCodes = Object.values(latestRecordMap)
-        .filter(row => (row[11] || "ACTIVE").toUpperCase() === "ACTIVE")
-        .map(row => row[4]);
+  // 2. Global variable updates to contain ONLY active crew
+  const activeEmpCodes = Object.values(latestRecordMap)
+    .filter(row => (row[11] || "ACTIVE").toUpperCase() === "ACTIVE")
+    .map(row => row[4]);
 
-      latestProcessedCrew = processedCrew.filter(x => activeEmpCodes.includes(x.latest.empCode));
+  latestProcessedCrew = processedCrew.filter(x => activeEmpCodes.includes(x.latest.empCode));
 
-      // INACTIVE Crew population (Exact 8 entries jo sheet ke last state mein hain)
-      Object.values(latestRecordMap).forEach(row => {
-        if((row[11] || "ACTIVE").toUpperCase() === "INACTIVE") {
-          missingCrew.push({
-            latest: {
-              crewName: row[1] || "Unknown",
-              empCode: row[4],
-              cliName: row[6] || "No CLI"
-            }
-          });
+  // 3. INACTIVE Crew population (Exact entries jo sheet ke last state mein INACTIVE hain)
+  Object.values(latestRecordMap).forEach(row => {
+    if((row[11] || "ACTIVE").toUpperCase() === "INACTIVE") {
+      missingCrew.push({
+        latest: {
+          crewName: row[1] || "Unknown",
+          empCode: row[4],
+          cliName: row[6] || "No CLI"
         }
       });
-
-      // DATE WISE NEW CREW & CLI DETECTION
-      const allDates = [...new Set(records.map(x => x[8]))]
-        .filter(Boolean)
-        .sort((a,b)=> new Date(a) - new Date(b));
-
-      if(allDates.length < 2) return;
-
-      const latestDate = allDates[allDates.length - 1];
-      const previousDate = allDates[allDates.length - 2];
-
-      const latestRows = records.filter(x => x[8] === latestDate);
-      const previousRows = records.filter(x => x[8] === previousDate);
-
-      const previousEmpSet = new Set(previousRows.map(x => x[4]));
-      const latestEmpSet = new Set(latestRows.map(x => x[4]));
-
-      const newEmpCodes = [...latestEmpSet].filter(emp => !previousEmpSet.has(emp));
-      newCrew = processedCrew.filter(x => newEmpCodes.includes(x.latest.empCode) && activeEmpCodes.includes(x.latest.empCode));
-
-      const previousCLI = new Set(previousRows.map(x => x[6]).filter(Boolean));
-      const latestCLI = new Set(latestRows.map(x => x[6]).filter(Boolean));
-      newCLI = [...latestCLI].filter(cli => !previousCLI.has(cli));
-
-      const activeLatestCLISet = new Set(latestProcessedCrew.map(x => x.latest.cliName).filter(Boolean));
-      missingCLI = [...previousCLI].filter(cli => !activeLatestCLISet.has(cli));
     }
+  });
+
+  // =======================================================================
+  // 4. MASTER INACTIVE CLI DETECTION LOGIC (Mohammad Rustam Khan Special Update)
+  // =======================================================================
+  // Pure sheet se aaj tak ke sabhi unique CLIs ki master list nikalen
+  const allTimeCLIs = new Set(records.map(row => row[6]).filter(Boolean));
+
+  // Jo crew abhi pure dashboard par ACTIVE hain, unke current CLIs ka Set banaye
+  const activeLatestCLISet = new Set(latestProcessedCrew.map(x => x.latest.cliName).filter(Boolean));
+
+  // Inactive CLI = Jo pehle data mein tha, par ab kisi bhi ACTIVE crew ke paas nahi bacha (All 10 crew moved away)
+  missingCLI = [...allTimeCLIs].filter(cli => !activeLatestCLISet.has(cli));
+
+
+  // =======================================================================
+  // 5. DATE WISE NEW CREW & NEW CLI DETECTION (Sirf comparison ke liye date use hogi)
+  // =======================================================================
+  const allDates = [...new Set(records.map(x => x[8]))]
+    .filter(Boolean)
+    .sort((a,b)=> new Date(a) - new Date(b));
+
+  if(allDates.length < 2) return; // Agar sheet me single date hai toh yahan se safe return ho jayega
+
+  const latestDate = allDates[allDates.length - 1];
+  const previousDate = allDates[allDates.length - 2];
+
+  const latestRows = records.filter(x => x[8] === latestDate);
+  const previousRows = records.filter(x => x[8] === previousDate);
+
+  const previousEmpSet = new Set(previousRows.map(x => x[4]));
+  const latestEmpSet = new Set(latestRows.map(x => x[4]));
+
+  // New Crew detection (Jo pichli date par nahi the, par latest date par naye aaye)
+  const newEmpCodes = [...latestEmpSet].filter(emp => !previousEmpSet.has(emp));
+  newCrew = processedCrew.filter(x => newEmpCodes.includes(x.latest.empCode) && activeEmpCodes.includes(x.latest.empCode));
+
+  // New CLI detection (Jo pichli date par nahi tha, par latest date par pehli baar assign hua)
+  const previousCLI = new Set(previousRows.map(x => x[6]).filter(Boolean));
+  const latestCLI = new Set(latestRows.map(x => x[6]).filter(Boolean));
+  newCLI = [...latestCLI].filter(cli => !previousCLI.has(cli));
+}
     function showCrewPopup(title, crewList){
       document.getElementById("crewPopup").style.display = "flex";
       document.getElementById("popupTitle").innerHTML = title;
