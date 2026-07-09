@@ -404,9 +404,9 @@
       hqFilter.value = currentValue;
     }
 
-    // ==========================
-    // SUMMARY
-    // ==========================
+  // ==========================
+// SUMMARY (FIXED FOR MAJORITY HQ CLI COUNT)
+// ==========================
 function renderSummary(data){
       // Total Crew card reflects only active global crew properly filtered or default
       let totalCrewCount = data.length; 
@@ -441,7 +441,55 @@ function renderSummary(data){
       document.getElementById("temporaryCategoryBreakup").textContent = breakupText ? `(${breakupText})` : "";
       
       document.getElementById("totalHQ").textContent = new Set(data.map(x => x.latest.hq)).size;
-      document.getElementById("totalCLI").textContent = new Set(data.map(x => x.latest.cliName)).size;
+      
+      // =======================================================================
+      // FIX: CLI HQ DETERMINATION LOGIC FOR TOTAL CLI CARD (M. Rustam Khan Update)
+      // =======================================================================
+      const selectedHQ = document.getElementById("hqFilter").value.toLowerCase();
+      let finalCLICount = 0;
+
+      if (!selectedHQ) {
+        // Agar 'All Headquarters' select hai, toh sabhi active unique CLIs ka size dikhaye
+        finalCLICount = new Set(latestProcessedCrew.map(x => x.latest.cliName).filter(Boolean)).size;
+      } else {
+        // Agar koi specific Lobby selected hai, toh table ke majority logic ke hisab se count karein
+        const tempMap = {};
+        latestProcessedCrew.forEach(item => {
+          const cli = item.latest.cliName;
+          if (cli) {
+            if (!tempMap[cli]) tempMap[cli] = [];
+            tempMap[cli].push(item);
+          }
+        });
+
+        Object.keys(tempMap).forEach(cli => {
+          const list = tempMap[cli];
+          const hqCount = {};
+
+          list.forEach(x => {
+            const hq = x.latest.hq || "Unknown";
+            hqCount[hq] = (hqCount[hq] || 0) + 1;
+          });
+
+          let originalHQ = "";
+          let maxHQ = 0;
+          Object.keys(hqCount).forEach(hq => {
+            if (hqCount[hq] > maxHQ) {
+              maxHQ = hqCount[hq]; 
+              originalHQ = hq;
+            }
+          });
+
+          // Sirf wahi CLI count hoga jiska core / original HQ selected lobby se match karega
+          if (originalHQ.toLowerCase() === selectedHQ) {
+            finalCLICount++;
+          }
+        });
+      }
+
+      // Total CLI Card update
+      document.getElementById("totalCLI").textContent = finalCLICount;
+      // =======================================================================
 
       const changed = data.filter(x => x.history.hq.length > 1 || x.history.cli.length > 1 || x.history.crewId.length > 1).length;
 
