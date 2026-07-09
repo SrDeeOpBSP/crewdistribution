@@ -287,1836 +287,1268 @@
   </div>
 
   <script>
-    // ==========================
-    // CONFIG
-    // ==========================
-    const SHEET_ID = "1c5niOafzh20MEepDrnwjZSXBWfJoD87_efAoC1mwxb8";
-    const API_KEY = "AIzaSyAw23pJz0K9fZb2rRRAe2C2cJDilRc0Kac";
-    const RANGE = "'COMBINE'!A:L";
-    const API_URL = `https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}/values/${encodeURIComponent(RANGE)}?key=${API_KEY}`;
-    
-    let processedCrew = [];
-    let latestProcessedCrew = [];
-    let missingCrew = [];
-    let newCrew = [];
-    let missingCLI = [];
-    let newCLI = [];
-    let previousCLICounts = JSON.parse(localStorage.getItem("previousCLICounts") || "{}");
-    let currentCLITableView = "grade";
-
-    // ==========================
-    // FETCH
-    // ==========================
-    async function fetchData(){
-      try{
-        const response = await fetch(API_URL);
-        const data = await response.json();
-        processData(data.values);
-      } catch(error){
-        document.getElementById("cliContainer").innerHTML = `
-          <div class="loading">
-            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
-            ${error.message} - Retrying...
-          </div>`;
-      }
-    }
-
-    // ==========================
-    // PROCESS DATA
-    // ==========================
-  function processData(rows){
-      const records = rows.slice(1);
-      const crewMap = {};
-
-      records.forEach(row => {
-        const obj = {
-          crewId: row[0] || "",
-          crewName: row[1] || "",
-          hrmsId: row[2] || "",
-          crewType: row[3] || "",
-          empCode: row[4] || "",
-          crewGrade: row[5] || "",
-          cliName: row[6] || "",
-          hq: row[7] || "",
-          updateDate: row[8] || "",
-          allotmentType: row[9] || "Permanent",
-          originalCLI: row[10] || "",
-          status: (row[11] || "ACTIVE").toUpperCase()
-        };
-        if(!obj.empCode) return;
-        if(!crewMap[obj.empCode]){ crewMap[obj.empCode] = { allRecords: [] }; }
-        crewMap[obj.empCode].allRecords.push(obj);
-      });
-
-      const activeCrewObjects = [];
-      Object.keys(crewMap).forEach(emp => {
-        const empRecords = crewMap[emp].allRecords;
-        // Pure array ki sabse aakhri (latest) entry uthayenge
-        const latest = empRecords[empRecords.length - 1];
-        
-        if (latest.status === "ACTIVE") {
-          const hqHistory = [];
-          const cliHistory = [];
-          const crewIdHistory = [];
-
-          empRecords.forEach(r => {
-            if(r.hq && !hqHistory.includes(r.hq)) hqHistory.push(r.hq);
-            if(r.cliName && !cliHistory.includes(r.cliName)) cliHistory.push(r.cliName);
-            if(r.crewId && !crewIdHistory.includes(r.crewId)) crewIdHistory.push(r.crewId);
-          });
-
-          activeCrewObjects.push({
-            latest: latest,
-            history: { hq: hqHistory, cli: cliHistory, crewId: crewIdHistory }
-          });
-        }
-      });
-
-      processedCrew = activeCrewObjects;
-      detectDateWiseChanges(records);
-      populateHQDropdown();
-
-      const selectedHQ = document.getElementById("hqFilter").value;
-      const searchValue = document.getElementById("searchBox").value;
-
-      if(!selectedHQ && !searchValue){
-        renderDashboard(latestProcessedCrew);
-      } else {
-        filterData();
-      }
-    }
-    // ==========================
-    // HQ DROPDOWN
-    // ==========================
-    function populateHQDropdown(){
-      const hqFilter = document.getElementById("hqFilter");
-      const currentValue = hqFilter.value;
-      const sourceData = latestProcessedCrew.length > 0 ? latestProcessedCrew : processedCrew;
-      
-      const hqList = [...new Set(sourceData.map(x => x.latest.hq))].filter(Boolean).sort((a,b)=> a.localeCompare(b));
-
-      let optionHTML = `<option value="">All Headquarters</option>`;
-      hqList.forEach(hq => {
-        optionHTML += `<option value="${hq.toLowerCase()}">${hq}</option>`;
-      });
-
-      hqFilter.innerHTML = optionHTML;
-      hqFilter.value = currentValue;
-    }
+// ==========================
+  // CONFIG
+  // ==========================
+  const SHEET_ID = "1c5niOafzh20MEepDrnwjZSXBWfJoD87_efAoC1mwxb8";
+  const API_KEY = "AIzaSyAw23pJz0K9fZb2rRRAe2C2cJDilRc0Kac";
+  const RANGE = "'COMBINE'!A:L";
+  const API_URL = `https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}/values/${encodeURIComponent(RANGE)}?key=${API_KEY}`;
+  
+  let processedCrew = [];
+  let latestProcessedCrew = [];
+  let missingCrew = [];
+  let newCrew = [];
+  let missingCLI = [];
+  let newCLI = [];
+  let previousCLICounts = JSON.parse(localStorage.getItem("previousCLICounts") || "{}");
+  let currentCLITableView = "grade";
 
   // ==========================
-// SUMMARY (FIXED FOR MAJORITY HQ CLI COUNT)
-// ==========================
-function renderSummary(data){
-      // Total Crew card reflects only active global crew properly filtered or default
-      let totalCrewCount = data.length; 
-
-      document.getElementById("totalCrew").textContent = totalCrewCount;
-      
-      const permanentCount = data.filter(x => 
-        (x.latest.allotmentType || "").toLowerCase() === "permanent"
-      ).length;
-
-      const temporaryCount = data.filter(x => 
-        (x.latest.allotmentType || "").toLowerCase() === "temporary"
-      ).length;
-      
-      document.getElementById("permanentCount").textContent = permanentCount;
-      document.getElementById("temporaryCount").textContent = temporaryCount;
-      
-      const tempCrewList = data.filter(x =>
-        (x.latest.allotmentType || "").toLowerCase() === "temporary"
-      );
-
-      const tempCategoryMap = {};
-      tempCrewList.forEach(x => {
-        const type = x.latest.crewType || "UNKNOWN";
-        tempCategoryMap[type] = (tempCategoryMap[type] || 0) + 1;
-      });
-
-      const breakupText = Object.entries(tempCategoryMap)
-        .map(([k,v]) => `${v} ${k}`)
-        .join(", ");
-
-      document.getElementById("temporaryCategoryBreakup").textContent = breakupText ? `(${breakupText})` : "";
-      
-      document.getElementById("totalHQ").textContent = new Set(data.map(x => x.latest.hq)).size;
-      
-      // =======================================================================
-      // FIX: CLI HQ DETERMINATION LOGIC FOR TOTAL CLI CARD (M. Rustam Khan Update)
-      // =======================================================================
-      const selectedHQ = document.getElementById("hqFilter").value.toLowerCase();
-      let finalCLICount = 0;
-
-      if (!selectedHQ) {
-        // Agar 'All Headquarters' select hai, toh sabhi active unique CLIs ka size dikhaye
-        finalCLICount = new Set(latestProcessedCrew.map(x => x.latest.cliName).filter(Boolean)).size;
-      } else {
-        // Agar koi specific Lobby selected hai, toh table ke majority logic ke hisab se count karein
-        const tempMap = {};
-        latestProcessedCrew.forEach(item => {
-          const cli = item.latest.cliName;
-          if (cli) {
-            if (!tempMap[cli]) tempMap[cli] = [];
-            tempMap[cli].push(item);
-          }
-        });
-
-        Object.keys(tempMap).forEach(cli => {
-          const list = tempMap[cli];
-          const hqCount = {};
-
-          list.forEach(x => {
-            const hq = x.latest.hq || "Unknown";
-            hqCount[hq] = (hqCount[hq] || 0) + 1;
-          });
-
-          let originalHQ = "";
-          let maxHQ = 0;
-          Object.keys(hqCount).forEach(hq => {
-            if (hqCount[hq] > maxHQ) {
-              maxHQ = hqCount[hq]; 
-              originalHQ = hq;
-            }
-          });
-
-          // Sirf wahi CLI count hoga jiska core / original HQ selected lobby se match karega
-          if (originalHQ.toLowerCase() === selectedHQ) {
-            finalCLICount++;
-          }
-        });
-      }
-
-      // Total CLI Card update
-      document.getElementById("totalCLI").textContent = finalCLICount;
-      // =======================================================================
-
-      const changed = data.filter(x => x.history.hq.length > 1 || x.history.cli.length > 1 || x.history.crewId.length > 1).length;
-
-      document.getElementById("changedCrew").textContent = changed;
-      document.getElementById("missingCrewCount").textContent = missingCrew.length;
-      document.getElementById("missingCLICount").textContent = missingCLI.length;
-      document.getElementById("newCrewCount").textContent = newCrew.length;
-      document.getElementById("newCLICount").textContent = newCLI.length;
-}
-    // ==========================
-    // DASHBOARD
-    // ==========================
-    function renderDashboard(data){
-      renderSummary(data);
-      renderCLISection(data);
+  // FETCH
+  // ==========================
+  async function fetchData(){
+    try{
+      const response = await fetch(API_URL);
+      const data = await response.json();
+      processData(data.values);
+    } catch(error){
+      document.getElementById("cliContainer").innerHTML = `
+        <div class="loading">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+          ${error.message} - Retrying...
+        </div>`;
     }
-
-    // ==========================
-    // CREW TYPE COUNT
-    // ==========================
-    function getLPCount(list){ return list.filter(x => ["LPM","LPP","LPG"].includes(x.latest.crewType)).length; }
-    function getSHTCount(list){ return list.filter(x => ["SHT","SSHT"].includes(x.latest.crewType)).length; }
-    function getALPCount(list){ return list.filter(x => ["ALP","SALP"].includes(x.latest.crewType)).length; }
-
-    // ==========================
-    // CLI SECTION
-    // ==========================
-    function renderCLISection(data){
-      const container = document.getElementById("cliContainer");
-      container.innerHTML = "";
-      const cliMap = {};
-
-      data.forEach(item => {
-        const cli = item.latest.cliName || "Unknown CLI";
-        if(!cliMap[cli]) cliMap[cli] = [];
-        cliMap[cli].push(item);
-      });
-
-      Object.keys(cliMap).sort((a,b)=>{
-        const hqA = cliMap[a].reduce((max,x,i,arr)=> arr.filter(y=> y.latest.hq===x.latest.hq).length > arr.filter(y=> y.latest.hq===max).length ? x.latest.hq : max, cliMap[a][0].latest.hq).toLowerCase();
-        const hqB = cliMap[b].reduce((max,x,i,arr)=> arr.filter(y=> y.latest.hq===x.latest.hq).length > arr.filter(y=> y.latest.hq===max).length ? x.latest.hq : max, cliMap[b][0].latest.hq).toLowerCase();
-        return hqA.localeCompare(hqB);
-      }).forEach(cli => {
-        const crewList = cliMap[cli];
-        const totalCrew = crewList.length;
-        const lp = getLPCount(crewList);
-        const sht = getSHTCount(crewList);
-        const alp = getALPCount(crewList);
-        const gradeA = crewList.filter(x => x.latest.crewGrade === "A").length;
-        const gradeB = crewList.filter(x => x.latest.crewGrade === "B").length;
-        const gradeC = crewList.filter(x => x.latest.crewGrade === "C").length;
-        const tempCrewCount = crewList.filter(x =>
-  (x.latest.allotmentType || "").toLowerCase() === "temporary"
-).length;
-
-        const cliCard = document.createElement("div");
-        cliCard.className = "cli-card";
-         
-        let html = `
-          <div class="cli-header">
-            <div class="cli-name">${cli}</div>
-            <div class="cli-total">
-  Total : ${totalCrew} &nbsp;|&nbsp; LP : ${lp} &nbsp;|&nbsp; SHT : ${sht} &nbsp;|&nbsp; ALP : ${alp}
-
-  ${tempCrewCount > 0 ? `
-    <div style="margin-top:6px; color:#dc2626; font-weight:700; font-size:11px;">
-      (${tempCrewCount} Temporary Crew Allotted)
-    </div>
-  ` : ""}
-</div>
-          </div>
-          <div class="stats-grid">
-            <div class="stat-box"><div class="stat-title">A Grade</div><div class="stat-value">${gradeA}</div></div>
-            <div class="stat-box"><div class="stat-title">B Grade</div><div class="stat-value">${gradeB}</div></div>
-            <div class="stat-box"><div class="stat-title">C Grade</div><div class="stat-value">${gradeC}</div></div>
-          </div>
-        `;
-
-        const crewTypes = ["LPM", "LPP", "LPG", "SHT", "SSHT", "ALP", "SALP"];
-
-        crewTypes.forEach(type => {
-          const filtered = crewList.filter(x => x.latest.crewType === type);
-          if(filtered.length === 0) return;
-
-          html += `
-            <div class="crew-type-section">
-              <div class="crew-type-title"><span>${type}</span><span>${filtered.length}</span></div>
-          `;
-
-          filtered.forEach(c => {
-            const hasChanges = c.history.hq.length > 1 || c.history.cli.length > 1 || c.history.crewId.length > 1;
-            const uniqueId = c.latest.empCode.replace(/\s/g,'');
-            const gradeClass = `grade-${c.latest.crewGrade}`;
-
-            html += `
-              <div class="crew-card ${hasChanges ? 'changed' : ''}">
-                <div class="crew-top">
-                  <div>
-                    <div class="crew-name">${c.latest.crewName} <span class="grade-badge ${gradeClass}">${c.latest.crewGrade}</span></div>
-                    <div class="crew-info"><b>EMP :</b> ${c.latest.empCode} <br> <b>ID :</b> ${c.latest.crewId}</div>
-                  </div>
-                  ${hasChanges ? `<button class="change-btn" onclick="toggleChanges('${uniqueId}')">Changes</button>` : ''}
-                </div>
-                ${hasChanges ? `
-                <div class="change-details" id="change-${uniqueId}">
-                  <table class="mini-table">
-                    <tr><th>Type</th><th>History</th></tr>
-                    <tr><td>HQ</td><td>${c.history.hq.join(" → ")}</td></tr>
-                    <tr><td>CLI</td><td>${c.history.cli.join(" → ")}</td></tr>
-                    <tr><td>ID</td><td>${c.history.crewId.join(" → ")}</td></tr>
-                  </table>
-                </div>` : ''}
-              </div>
-            `;
-          });
-          html += `</div>`;
-        });
-
-        cliCard.innerHTML = html;
-        container.appendChild(cliCard);
-      });
-    }
-
-    // ==========================
-    // TOGGLE SINGLE
-    // ==========================
-    function toggleChanges(id){
-      document.getElementById(`change-${id}`).classList.toggle("show");
-    }
-
-    // ==========================
-    // GLOBAL CHANGES
-    // ==========================
-    function toggleAllChanges(){
-      const panel = document.getElementById("globalChangePanel");
-      panel.classList.toggle("show");
-      if(panel.classList.contains("show")){
-        renderAllChanges();
-      }
-    }
-
-    // ==========================
-    // ALL CHANGE TABLE
-    // ==========================
-    function renderAllChanges(){
-      const panel = document.getElementById("globalChangePanel");
-      const changedCrew = processedCrew.filter(item => item.history.hq.length > 1 || item.history.cli.length > 1 || item.history.crewId.length > 1);
-
-      if(changedCrew.length === 0){
-        panel.innerHTML = `<div class="loading">No Changes Found</div>`;
-        return;
-      }
-
-      let html = `<table><tr><th>Name</th><th>EMP</th><th>Current CLI</th><th>Current HQ</th><th>Changes</th></tr>`;
-      changedCrew.forEach(c => {
-        html += `
-        <tr>
-          <td>${c.latest.crewName}</td>
-          <td>${c.latest.empCode}</td>
-          <td>${c.latest.cliName}</td>
-          <td>${c.latest.hq}</td>
-          <td class="changes-cell">
-            <span class="history-label">HQ :</span> ${c.history.hq.join(" → ")}<br>
-            <span class="history-label">CLI :</span> ${c.history.cli.join(" → ")}<br>
-            <span class="history-label">ID :</span> ${c.history.crewId.join(" → ")}
-          </td>
-        </tr>`;
-      });
-      html += `</table>`;
-      panel.innerHTML = html;
-    }
-
-    // ==========================
-    // CLI SUMMARY
-    // ==========================
-    function toggleCLISummary(){
-      const panel = document.getElementById("cliSummaryPanel");
-      panel.classList.toggle("show");
-      if(panel.classList.contains("show")){
-        renderCLISummary();
-      }
-    }
-
-    function getChangeDisplay(currentCount, incoming, outgoing){
-      if(incoming.length === 0 && outgoing.length === 0){
-        return `<span>${currentCount}</span>`;
-      }
-      const oldCount = currentCount - incoming.length + outgoing.length;
-      return `
-        <span style="color:#dc2626; font-weight:700;">${oldCount}</span>
-        <span style="color:#64748b; font-weight:700; padding:0 4px;">→</span>
-        <span style="color:#16a34a; font-weight:700;">${currentCount}</span>
-      `;
-    }
-
-    function renderCLISummary(){
-      const selectedHQ = document.getElementById("hqFilter").value.toLowerCase();
-      let baseData = latestProcessedCrew;
-
-      if(selectedHQ){
-        const allowedCLI = [];
-        const tempMap = {};
-
-        latestProcessedCrew.forEach(item => {
-          const cli = item.latest.cliName;
-          if(!tempMap[cli]) tempMap[cli] = [];
-          tempMap[cli].push(item);
-        });
-
-        Object.keys(tempMap).forEach(cli => {
-          const list = tempMap[cli];
-          const hqCount = {};
-
-          list.forEach(x => {
-            const hq = x.latest.hq || "Unknown";
-            hqCount[hq] = (hqCount[hq] || 0) + 1;
-          });
-
-          let originalHQ = "";
-          let maxHQ = 0;
-
-          Object.keys(hqCount).forEach(hq => {
-            if(hqCount[hq] > maxHQ){
-              maxHQ = hqCount[hq]; originalHQ = hq;
-            }
-          });
-
-          if(originalHQ.toLowerCase() === selectedHQ){ allowedCLI.push(cli); }
-        });
-
-        baseData = latestProcessedCrew.filter(x => allowedCLI.includes(x.latest.cliName));
-      }
-
-      const panel = document.getElementById("cliSummaryPanel");
-      const cliMap = {};
-
-      baseData.forEach(item => {  
-        const cli = item.latest.cliName || "Unknown";
-        if(!cliMap[cli]) cliMap[cli] = [];
-        cliMap[cli].push(item);
-      });
-
-      let html = `
-        <div style="display:flex; gap:8px; margin-bottom:10px;">
-          <button onclick="switchCLITable('grade')" id="gradeBtn" style="padding:8px 14px; border:none; border-radius:8px; background:var(--primary); color:white; font-weight:700; cursor:pointer; transition:0.3s;">Grade Wise</button>
-          <button onclick="switchCLITable('category')" id="categoryBtn" style="padding:8px 14px; border:none; border-radius:8px; background:#cbd5e1; color:black; font-weight:700; cursor:pointer; transition:0.3s;">Category Wise</button>
-        </div>
-
-        <div id="gradeTableWrapper">
-        <table>
-<tr>
-  <th rowspan="2">CLI NAME</th>
-  <th rowspan="2">HQ</th>
-  <th colspan="4">LP</th>
-  <th rowspan="2">SHT</th>
-  <th rowspan="2">ALP</th>
-  <th rowspan="2">TOTAL</th>
-</tr>
-
-<tr>
-  <th>LP TOTAL</th>
-  <th>A</th>
-  <th>B</th>
-  <th>C</th>
-</tr>
-      `;
-
-      Object.keys(cliMap).sort((a,b)=>{
-        const hqA = cliMap[a].reduce((max,x,i,arr)=> arr.filter(y=> y.latest.hq===x.latest.hq).length > arr.filter(y=> y.latest.hq===max).length ? x.latest.hq : max, cliMap[a][0].latest.hq).toLowerCase();
-        const hqB = cliMap[b].reduce((max,x,i,arr)=> arr.filter(y=> y.latest.hq===x.latest.hq).length > arr.filter(y=> y.latest.hq===max).length ? x.latest.hq : max, cliMap[b][0].latest.hq).toLowerCase();
-        return hqA.localeCompare(hqB);
-      }).forEach(cli => {
-        const list = cliMap[cli];
-        const hqCount = {};
-
-        list.forEach(x => {
-          const hq = x.latest.hq || "Unknown";
-          hqCount[hq] = (hqCount[hq] || 0) + 1;
-        });
-
-        let originalHQ = "";
-        let maxHQ = 0;
-        Object.keys(hqCount).forEach(hq => {
-          if(hqCount[hq] > maxHQ){ maxHQ = hqCount[hq]; originalHQ = hq; }
-        });
-
-const lpA = list.filter(x =>
-  ["LPM","LPP","LPG"].includes(x.latest.crewType) &&
-  x.latest.crewGrade === "A"
-);
-
-const lpB = list.filter(x =>
-  ["LPM","LPP","LPG"].includes(x.latest.crewType) &&
-  x.latest.crewGrade === "B"
-);
-
-const lpC = list.filter(x =>
-  ["LPM","LPP","LPG"].includes(x.latest.crewType) &&
-  x.latest.crewGrade === "C"
-);
-
-const lpTotal = list.filter(x =>
-  ["LPM","LPP","LPG"].includes(x.latest.crewType)
-);
-
-const lpm = list.filter(x =>
-  x.latest.crewType === "LPM"
-);
-
-const lpp = list.filter(x =>
-  x.latest.crewType === "LPP"
-);
-
-const lpg = list.filter(x =>
-  x.latest.crewType === "LPG"
-);
-
-const sht = list.filter(x =>
-  ["SHT","SSHT"].includes(x.latest.crewType)
-);
-
-const alp = list.filter(x =>
-  ["ALP","SALP"].includes(x.latest.crewType)
-);
-
-const tempCount = list.filter(x =>
-  (x.latest.allotmentType || "").toLowerCase() === "temporary"
-).length;
-
-const lpAIncoming = [];
-const lpAOutgoing = [];
-
-const lpBIncoming = [];
-const lpBOutgoing = [];
-
-const lpCIncoming = [];
-const lpCOutgoing = [];
-
-const lpTotalIncoming = [];
-const lpTotalOutgoing = [];
-
-const lpmIncoming = [];
-const lpmOutgoing = [];
-
-const lppIncoming = [];
-const lppOutgoing = [];
-
-const lpgIncoming = [];
-const lpgOutgoing = [];
-
-const shtIncoming = [];
-const shtOutgoing = [];
-
-const alpIncoming = [];
-const alpOutgoing = [];
-
-const incomingCrew = [];
-const outgoingCrew = [];
-
-        processedCrew.forEach(c => {
-          if(c.history.cli.length > 1){
-            const oldCLI = c.history.cli[0];
-            const currentCLI = c.latest.cliName;
-            const isLP = ["LPM","LPP","LPG"].includes(c.latest.crewType);
-
-            if(currentCLI === cli && oldCLI !== cli){ incomingCrew.push(`${c.latest.crewName} ← ${oldCLI}`); }
-            if(oldCLI === cli && currentCLI !== cli){ outgoingCrew.push(`${c.latest.crewName} → ${currentCLI}`); }
-
-            if(isLP && c.latest.crewGrade === "A"){
-              if(currentCLI === cli && oldCLI !== cli){ lpAIncoming.push(`${c.latest.crewName} ← ${oldCLI}`); }
-              if(oldCLI === cli && currentCLI !== cli){ lpAOutgoing.push(`${c.latest.crewName} → ${currentCLI}`); }
-            }
-            if(isLP && c.latest.crewGrade === "B"){
-              if(currentCLI === cli && oldCLI !== cli){ lpBIncoming.push(`${c.latest.crewName} ← ${oldCLI}`); }
-              if(oldCLI === cli && currentCLI !== cli){ lpBOutgoing.push(`${c.latest.crewName} → ${currentCLI}`); }
-            }
-            if(isLP && c.latest.crewGrade === "C"){
-              if(currentCLI === cli && oldCLI !== cli){ lpCIncoming.push(`${c.latest.crewName} ← ${oldCLI}`); }
-              if(oldCLI === cli && currentCLI !== cli){ lpCOutgoing.push(`${c.latest.crewName} → ${currentCLI}`); }
-            }
-            if(isLP){
-  if(currentCLI === cli && oldCLI !== cli){
-    lpTotalIncoming.push(`${c.latest.crewName} ← ${oldCLI}`);
   }
 
-  if(oldCLI === cli && currentCLI !== cli){
-    lpTotalOutgoing.push(`${c.latest.crewName} → ${currentCLI}`);
-  }
-}
-            if(["SHT","SSHT"].includes(c.latest.crewType)){
-              if(currentCLI === cli && oldCLI !== cli){ shtIncoming.push(`${c.latest.crewName} ← ${oldCLI}`); }
-              if(oldCLI === cli && currentCLI !== cli){ shtOutgoing.push(`${c.latest.crewName} → ${currentCLI}`); }
-            }
-            if(["ALP","SALP"].includes(c.latest.crewType)){
-              if(currentCLI === cli && oldCLI !== cli){ alpIncoming.push(`${c.latest.crewName} ← ${oldCLI}`); }
-              if(oldCLI === cli && currentCLI !== cli){ alpOutgoing.push(`${c.latest.crewName} → ${currentCLI}`); }
-            }
-          }
-        });
+  // ==========================
+  // PROCESS DATA (FIXED FOR INITIAL RENDERING COUNTS)
+  // ==========================
+  function processData(rows){
+    const records = rows.slice(1);
+    const crewMap = {};
 
-        html += `
-        <tr>
-          <td>
-  ${cli}
-
-  ${list.some(x =>
-    (x.latest.allotmentType || "").toLowerCase() === "temporary"
-  ) ? `
-    <div style="
-      margin-top:4px;
-      font-size:10px;
-      font-weight:700;
-      color:#dc2626;
-    ">
-      <span
-  onclick='showTemporaryCrewPopup(
-    "${cli}",
-    ${JSON.stringify(
-      list
-      .filter(x =>
-        (x.latest.allotmentType || "").toLowerCase() === "temporary"
-      )
-      .map(x => ({
-        name: x.latest.crewName,
-        id: x.latest.crewId,
-        desg: x.latest.crewType,
-        grade: x.latest.crewGrade,
-        originalCLI: x.latest.originalCLI || "-"
-      }))
-    )}
-  )'
-  style="
-    cursor:pointer;
-    text-decoration:underline;
-  "
->
-  (${tempCount} Crew Temporary Allotment -
-  ${getTemporaryBreakdown(list, "grade")})
-</span>
-    </div>
-  ` : ""}
-</td>
-          <td>
-            ${originalHQ}
-            ${Object.keys(hqCount).filter(hq => hq !== originalHQ).length > 0 ? `
-              <div style="margin-top:4px; font-size:10px; font-weight:700; color:#dc2626;">
-                + ${Object.keys(hqCount).filter(hq => hq !== originalHQ).map(hq => `
-                  <span onclick='showHQCrewPopup("${cli}", "${hq}", ${JSON.stringify(list.filter(x => x.latest.hq === hq).map(x => ({crewName: x.latest.crewName, crewId: x.latest.crewId, desg: x.latest.crewType})))})' style="cursor:pointer; color:#dc2626; font-weight:700;">
-                    ${hq} (${hqCount[hq]})
-                  </span>
-                `).join(", ")}
-              </div>` : ""}
-          </td>
-          <td>
-  <span class="count-link"
-  onclick='showChangePopup(
-    "${cli} LP TOTAL",
-    ${JSON.stringify(lpTotalIncoming)},
-    ${JSON.stringify(lpTotalOutgoing)},
-    ${JSON.stringify(buildPreviousList(lpTotal, lpTotalIncoming))},
-    ${JSON.stringify(buildCurrentList(lpTotal))}
-  )'>
-  ${getChangeDisplay(lpTotal.length, lpTotalIncoming, lpTotalOutgoing)}
-  </span>
-</td>
-         <td>
-  <span class="count-link"
-  onclick='showChangePopup(
-    "${cli} LP-A",
-    ${JSON.stringify(lpAIncoming)},
-    ${JSON.stringify(lpAOutgoing)},
-    ${JSON.stringify(buildPreviousList(lpA, lpAIncoming))},
-    ${JSON.stringify(buildCurrentList(lpA))}
-  )'>
-  ${getChangeDisplay(lpA.length, lpAIncoming, lpAOutgoing)}
-  </span>
-</td>
-
-<td>
-  <span class="count-link"
-  onclick='showChangePopup(
-    "${cli} LP-B",
-    ${JSON.stringify(lpBIncoming)},
-    ${JSON.stringify(lpBOutgoing)},
-    ${JSON.stringify(buildPreviousList(lpB, lpBIncoming))},
-    ${JSON.stringify(buildCurrentList(lpB))}
-  )'>
-  ${getChangeDisplay(lpB.length, lpBIncoming, lpBOutgoing)}
-  </span>
-</td>
-
-<td>
-  <span class="count-link"
-  onclick='showChangePopup(
-    "${cli} LP-C",
-    ${JSON.stringify(lpCIncoming)},
-    ${JSON.stringify(lpCOutgoing)},
-    ${JSON.stringify(buildPreviousList(lpC, lpCIncoming))},
-    ${JSON.stringify(buildCurrentList(lpC))}
-  )'>
-  ${getChangeDisplay(lpC.length, lpCIncoming, lpCOutgoing)}
-  </span>
-</td>
-
-<td>
-  <span class="count-link"
-  onclick='showChangePopup(
-    "${cli} SHT",
-    ${JSON.stringify(shtIncoming)},
-    ${JSON.stringify(shtOutgoing)},
-    ${JSON.stringify(buildPreviousList(sht, shtIncoming))},
-    ${JSON.stringify(buildCurrentList(sht))}
-  )'>
-  ${getChangeDisplay(sht.length, shtIncoming, shtOutgoing)}
-  </span>
-</td>
-
-<td>
-  <span class="count-link"
-  onclick='showChangePopup(
-    "${cli} ALP",
-    ${JSON.stringify(alpIncoming)},
-    ${JSON.stringify(alpOutgoing)},
-    ${JSON.stringify(buildPreviousList(alp, alpIncoming))},
-    ${JSON.stringify(buildCurrentList(alp))}
-  )'>
-  ${getChangeDisplay(alp.length, alpIncoming, alpOutgoing)}
-  </span>
-</td>
-
-<td>
-  <span class="count-link"
-  onclick='showChangePopup(
-    "${cli} TOTAL",
-    ${JSON.stringify(incomingCrew)},
-    ${JSON.stringify(outgoingCrew)},
-    ${JSON.stringify(buildPreviousList(list, incomingCrew))},
-    ${JSON.stringify(buildCurrentList(list))}
-  )'>
-  ${getChangeDisplay(list.length, incomingCrew, outgoingCrew)}
-  </span>
-</td>
-        </tr>`;
-      });
-      html += `</table></div>`;
-
-      // ==========================
-      // CATEGORY TABLE
-      // ==========================
-      html += `
-        <div id="categoryTableWrapper" style="display:none;">
-        <table>
-          <tr><th rowspan="2">CLI NAME</th><th rowspan="2">HQ</th><th colspan="4">LP CATEGORY</th><th rowspan="2">SHT</th><th rowspan="2">ALP</th><th rowspan="2">TOTAL</th></tr>
-          <tr><th>LP TOTAL</th><th>LPM</th><th>LPP</th><th>LPG</th></tr>
-      `;
-
-      Object.keys(cliMap).sort((a,b)=>{
-        const hqA = cliMap[a].reduce((max,x,i,arr)=> arr.filter(y=> y.latest.hq===x.latest.hq).length > arr.filter(y=> y.latest.hq===max).length ? x.latest.hq : max, cliMap[a][0].latest.hq).toLowerCase();
-        const hqB = cliMap[b].reduce((max,x,i,arr)=> arr.filter(y=> y.latest.hq===x.latest.hq).length > arr.filter(y=> y.latest.hq===max).length ? x.latest.hq : max, cliMap[b][0].latest.hq).toLowerCase();
-        return hqA.localeCompare(hqB);
-      }).forEach(cli => {
-        const list = cliMap[cli];
-        const hqCount = {};
-
-        list.forEach(x => {
-          const hq = x.latest.hq || "Unknown";
-          hqCount[hq] = (hqCount[hq] || 0) + 1;
-        });
-
-        let originalHQ = "";
-        let maxHQ = 0;
-        Object.keys(hqCount).forEach(hq => {
-          if(hqCount[hq] > maxHQ){ maxHQ = hqCount[hq]; originalHQ = hq; }
-        });
-
-   const lpA = list.filter(x =>
-  ["LPM","LPP","LPG"].includes(x.latest.crewType) &&
-  x.latest.crewGrade === "A"
-);
-
-const lpB = list.filter(x =>
-  ["LPM","LPP","LPG"].includes(x.latest.crewType) &&
-  x.latest.crewGrade === "B"
-);
-
-const lpC = list.filter(x =>
-  ["LPM","LPP","LPG"].includes(x.latest.crewType) &&
-  x.latest.crewGrade === "C"
-);
-
-const lpTotal = list.filter(x =>
-  ["LPM","LPP","LPG"].includes(x.latest.crewType)
-);
-
-const lpm = list.filter(x =>
-  x.latest.crewType === "LPM"
-);
-
-const lpp = list.filter(x =>
-  x.latest.crewType === "LPP"
-);
-
-const lpg = list.filter(x =>
-  x.latest.crewType === "LPG"
-);
-
-const sht = list.filter(x =>
-  ["SHT","SSHT"].includes(x.latest.crewType)
-);
-
-const alp = list.filter(x =>
-  ["ALP","SALP"].includes(x.latest.crewType)
-);
-
-const tempCount = list.filter(x =>
-  (x.latest.allotmentType || "").toLowerCase() === "temporary"
-).length;
-
-const lpAIncoming = [];
-const lpAOutgoing = [];
-
-const lpBIncoming = [];
-const lpBOutgoing = [];
-
-const lpCIncoming = [];
-const lpCOutgoing = [];
-
-const lpTotalIncoming = [];
-const lpTotalOutgoing = [];
-
-const lpmIncoming = [];
-const lpmOutgoing = [];
-
-const lppIncoming = [];
-const lppOutgoing = [];
-
-const lpgIncoming = [];
-const lpgOutgoing = [];
-
-const shtIncoming = [];
-const shtOutgoing = [];
-
-const alpIncoming = [];
-const alpOutgoing = [];
-
-const incomingCrew = [];
-const outgoingCrew = [];
-        processedCrew.forEach(c => {
-          if(c.history.cli.length > 1){
-            const oldCLI = c.history.cli[0];
-            const currentCLI = c.latest.cliName;
-
-            if(currentCLI === cli && oldCLI !== cli){ incomingCrew.push(`${c.latest.crewName} ← ${oldCLI}`); }
-            if(oldCLI === cli && currentCLI !== cli){ outgoingCrew.push(`${c.latest.crewName} → ${currentCLI}`); }
-
-            if(["LPM","LPP","LPG"].includes(c.latest.crewType)){
-              if(currentCLI === cli && oldCLI !== cli){ lpTotalIncoming.push(`${c.latest.crewName} ← ${oldCLI}`); }
-              if(oldCLI === cli && currentCLI !== cli){ lpTotalOutgoing.push(`${c.latest.crewName} → ${currentCLI}`); }
-            }
-            if(c.latest.crewType === "LPM"){
-              if(currentCLI === cli && oldCLI !== cli){ lpmIncoming.push(`${c.latest.crewName} ← ${oldCLI}`); }
-              if(oldCLI === cli && currentCLI !== cli){ lpmOutgoing.push(`${c.latest.crewName} → ${currentCLI}`); }
-            }
-            if(c.latest.crewType === "LPP"){
-              if(currentCLI === cli && oldCLI !== cli){ lppIncoming.push(`${c.latest.crewName} ← ${oldCLI}`); }
-              if(oldCLI === cli && currentCLI !== cli){ lppOutgoing.push(`${c.latest.crewName} → ${currentCLI}`); }
-            }
-            if(c.latest.crewType === "LPG"){
-              if(currentCLI === cli && oldCLI !== cli){ lpgIncoming.push(`${c.latest.crewName} ← ${oldCLI}`); }
-              if(oldCLI === cli && currentCLI !== cli){ lpgOutgoing.push(`${c.latest.crewName} → ${currentCLI}`); }
-            }
-            if(["SHT","SSHT"].includes(c.latest.crewType)){
-              if(currentCLI === cli && oldCLI !== cli){ shtIncoming.push(`${c.latest.crewName} ← ${oldCLI}`); }
-              if(oldCLI === cli && currentCLI !== cli){ shtOutgoing.push(`${c.latest.crewName} → ${currentCLI}`); }
-            }
-            if(["ALP","SALP"].includes(c.latest.crewType)){
-              if(currentCLI === cli && oldCLI !== cli){ alpIncoming.push(`${c.latest.crewName} ← ${oldCLI}`); }
-              if(oldCLI === cli && currentCLI !== cli){ alpOutgoing.push(`${c.latest.crewName} → ${currentCLI}`); }
-            }
-          }
-        });
-
-        html += `
-        <tr>
-          <td>
-  ${cli}
-
-  ${list.some(x =>
-    (x.latest.allotmentType || "").toLowerCase() === "temporary"
-  ) ? `
-    <div style="
-      margin-top:4px;
-      font-size:10px;
-      font-weight:700;
-      color:#dc2626;
-    ">
-      <span
-  onclick='showTemporaryCrewPopup(
-    "${cli}",
-    ${JSON.stringify(
-      list
-      .filter(x =>
-        (x.latest.allotmentType || "").toLowerCase() === "temporary"
-      )
-      .map(x => ({
-        name: x.latest.crewName,
-        id: x.latest.crewId,
-        desg: x.latest.crewType,
-        grade: x.latest.crewGrade,
-        originalCLI: x.latest.originalCLI || "-"
-      }))
-    )}
-  )'
-  style="
-    cursor:pointer;
-    text-decoration:underline;
-  "
->
-  (${tempCount} Crew Temporary Allotment -
-  ${getTemporaryBreakdown(list, "category")})
-</span>
-    </div>
-  ` : ""}
-</td>
-          <td>
-            ${originalHQ}
-            ${Object.keys(hqCount).filter(hq => hq !== originalHQ).length > 0 ? `
-              <div style="margin-top:4px; font-size:10px; font-weight:700; color:#dc2626;">
-                + ${Object.keys(hqCount).filter(hq => hq !== originalHQ).map(hq => `
-                  <span onclick='showHQCrewPopup("${cli}", "${hq}", ${JSON.stringify(list.filter(x => x.latest.hq === hq).map(x => ({crewName: x.latest.crewName, crewId: x.latest.crewId, desg: x.latest.crewType})))})' style="cursor:pointer; color:#dc2626; font-weight:700;">
-                    ${hq} (${hqCount[hq]})
-                  </span>
-                `).join(", ")}
-              </div>` : ""}
-         </td>
-
-<td>
-  <span class="count-link"
-  onclick='showChangePopup(
-    "${cli} LP TOTAL",
-    ${JSON.stringify(lpTotalIncoming)},
-    ${JSON.stringify(lpTotalOutgoing)},
-    ${JSON.stringify(buildPreviousList(lpTotal, lpTotalIncoming))},
-    ${JSON.stringify(buildCurrentList(lpTotal))}
-  )'>
-  ${getChangeDisplay(lpTotal.length, lpTotalIncoming, lpTotalOutgoing)}
-  </span>
-</td>
-
-<td>
-  <span class="count-link"
-  onclick='showChangePopup(
-    "${cli} LPM",
-    ${JSON.stringify(lpmIncoming)},
-    ${JSON.stringify(lpmOutgoing)},
-    ${JSON.stringify(buildPreviousList(lpm, lpmIncoming))},
-    ${JSON.stringify(buildCurrentList(lpm))}
-  )'>
-  ${getChangeDisplay(lpm.length, lpmIncoming, lpmOutgoing)}
-  </span>
-</td>
-
-<td>
-  <span class="count-link"
-  onclick='showChangePopup(
-    "${cli} LPP",
-    ${JSON.stringify(lppIncoming)},
-    ${JSON.stringify(lppOutgoing)},
-    ${JSON.stringify(buildPreviousList(lpp, lppIncoming))},
-    ${JSON.stringify(buildCurrentList(lpp))}
-  )'>
-  ${getChangeDisplay(lpp.length, lppIncoming, lppOutgoing)}
-  </span>
-</td>
-
-<td>
-  <span class="count-link"
-  onclick='showChangePopup(
-    "${cli} LPG",
-    ${JSON.stringify(lpgIncoming)},
-    ${JSON.stringify(lpgOutgoing)},
-    ${JSON.stringify(buildPreviousList(lpg, lpgIncoming))},
-    ${JSON.stringify(buildCurrentList(lpg))}
-  )'>
-  ${getChangeDisplay(lpg.length, lpgIncoming, lpgOutgoing)}
-  </span>
-</td>
-
-<td>
-  <span class="count-link"
-  onclick='showChangePopup(
-    "${cli} SHT",
-    ${JSON.stringify(shtIncoming)},
-    ${JSON.stringify(shtOutgoing)},
-    ${JSON.stringify(buildPreviousList(sht, shtIncoming))},
-    ${JSON.stringify(buildCurrentList(sht))}
-  )'>
-  ${getChangeDisplay(sht.length, shtIncoming, shtOutgoing)}
-  </span>
-</td>
-
-<td>
-  <span class="count-link"
-  onclick='showChangePopup(
-    "${cli} ALP",
-    ${JSON.stringify(alpIncoming)},
-    ${JSON.stringify(alpOutgoing)},
-    ${JSON.stringify(buildPreviousList(alp, alpIncoming))},
-    ${JSON.stringify(buildCurrentList(alp))}
-  )'>
-  ${getChangeDisplay(alp.length, alpIncoming, alpOutgoing)}
-  </span>
-</td>
-
-<td>
-  <span class="count-link"
-  onclick='showChangePopup(
-    "${cli} TOTAL",
-    ${JSON.stringify(incomingCrew)},
-    ${JSON.stringify(outgoingCrew)},
-    ${JSON.stringify(buildPreviousList(list, incomingCrew))},
-    ${JSON.stringify(buildCurrentList(list))}
-  )'>
-  ${getChangeDisplay(list.length, incomingCrew, outgoingCrew)}
-  </span>
-</td>
-        </tr>`;
-      });
-      html += `</table></div>`;
-      panel.innerHTML = html;
-      switchCLITable(currentCLITableView);
-    }
-// ==========================
-// PREVIOUS & CURRENT LIST
-// ==========================
-function buildPreviousList(currentList, incomingList){
-  return currentList
-    .filter(x =>
-      !incomingList.some(y =>
-        y.includes(x.latest.crewName)
-      )
-    )
-    .map(x => ({
-      name: x.latest.crewName,
-      id: x.latest.crewId,
-      hq: x.latest.hq,
-      allotment: x.latest.allotmentType
-    }));
-}
-
-function buildCurrentList(currentList){
-  return currentList.map(x => ({
-    name: x.latest.crewName,
-    id: x.latest.crewId,
-    hq: x.latest.hq,
-    allotment: x.latest.allotmentType
-  }));
-}
-    // ==========================
-    // FILTER
-    // ==========================
-    document.getElementById("hqFilter").addEventListener("change", filterData);
-    let debounceTimer;
-    document.getElementById("searchBox").addEventListener("keyup", ()=>{
-      clearTimeout(debounceTimer);
-      debounceTimer = setTimeout(filterData,300);
+    records.forEach(row => {
+      const obj = {
+        crewId: row[0] || "",
+        crewName: row[1] || "",
+        hrmsId: row[2] || "",
+        crewType: row[3] || "",
+        empCode: row[4] || "",
+        crewGrade: row[5] || "",
+        cliName: row[6] || "",
+        hq: row[7] || "",
+        updateDate: row[8] || "",
+        allotmentType: row[9] || "Permanent",
+        originalCLI: row[10] || "",
+        status: (row[11] || "ACTIVE").toUpperCase()
+      };
+      if(!obj.empCode) return;
+      if(!crewMap[obj.empCode]){ crewMap[obj.empCode] = { allRecords: [] }; }
+      crewMap[obj.empCode].allRecords.push(obj);
     });
-function getTemporaryBreakdown(list, mode){
 
-  const tempCrew = list.filter(x =>
-    (x.latest.allotmentType || "").toLowerCase() === "temporary"
-  );
-
-  if(tempCrew.length === 0) return "";
-
-  const countMap = {};
-
-  tempCrew.forEach(x => {
-
-    const key =
-      mode === "grade"
-      ? x.latest.crewGrade
-      : x.latest.crewType;
-
-    countMap[key] = (countMap[key] || 0) + 1;
-  });
-
-  return Object.entries(countMap)
-    .map(([k,v]) => `${v} ${k}`)
-    .join(", ");
-}
- function filterData(){
-      const selectedHQ = document.getElementById("hqFilter").value.toLowerCase();
-      const search = document.getElementById("searchBox").value.toLowerCase();
+    const activeCrewObjects = [];
+    Object.keys(crewMap).forEach(emp => {
+      const empRecords = crewMap[emp].allRecords;
+      const latest = empRecords[empRecords.length - 1];
       
-      // Strict allocation to use only active global processed crew
-      let baseData = latestProcessedCrew;
+      if (latest.status === "ACTIVE") {
+        const hqHistory = [];
+        const cliHistory = [];
+        const crewIdHistory = [];
 
-      // FIX: Filter strictly based on the crew's actual HQ, matching the table logic
-      if(selectedHQ){
-        baseData = latestProcessedCrew.filter(x => (x.latest.hq || "").toLowerCase() === selectedHQ);
+        empRecords.forEach(r => {
+          if(r.hq && !hqHistory.includes(r.hq)) hqHistory.push(r.hq);
+          if(r.cliName && !cliHistory.includes(r.cliName)) cliHistory.push(r.cliName);
+          if(r.crewId && !crewIdHistory.includes(r.crewId)) crewIdHistory.push(r.crewId);
+        });
+
+        activeCrewObjects.push({
+          latest: latest,
+          history: { hq: hqHistory, cli: cliHistory, crewId: crewIdHistory }
+        });
       }
+    });
 
-      // Search Box functionality
-      const filtered = baseData.filter(item => {
-        const matchSearch = item.latest.crewName.toLowerCase().includes(search) || 
-                            item.latest.empCode.toLowerCase().includes(search) || 
-                            item.latest.crewId.toLowerCase().includes(search);
-        return matchSearch;
+    processedCrew = activeCrewObjects;
+    detectDateWiseChanges(records);
+
+    // -------------------------------------------------------------------------
+    // FIX: Initial base dataset setup using only strict table categories
+    // -------------------------------------------------------------------------
+    const validCrewTypes = ["LPM", "LPP", "LPG", "SHT", "SSHT", "ALP", "SALP"];
+    latestProcessedCrew = processedCrew.filter(x => validCrewTypes.includes(x.latest.crewType));
+    // -------------------------------------------------------------------------
+
+    populateHQDropdown();
+
+    const selectedHQ = document.getElementById("hqFilter").value;
+    const searchValue = document.getElementById("searchBox").value;
+
+    if(!selectedHQ && !searchValue){
+      renderDashboard(latestProcessedCrew);
+    } else {
+      filterData();
+    }
+  }
+  // ==========================
+  // HQ DROPDOWN
+  // ==========================
+  function populateHQDropdown(){
+    const hqFilter = document.getElementById("hqFilter");
+    const currentValue = hqFilter.value;
+    const sourceData = latestProcessedCrew.length > 0 ? latestProcessedCrew : processedCrew;
+    
+    const hqList = [...new Set(sourceData.map(x => x.latest.hq))].filter(Boolean).sort((a,b)=> a.localeCompare(b));
+
+    let optionHTML = `<option value="">All Headquarters</option>`;
+    hqList.forEach(hq => {
+      optionHTML += `<option value="${hq.toLowerCase()}">${hq}</option>`;
+    });
+
+    hqFilter.innerHTML = optionHTML;
+    hqFilter.value = currentValue;
+  }
+
+  // ==========================
+  // SUMMARY (FIXED FOR UNIQUE MAJORITY HQ CLI COUNT)
+  // ==========================
+  function renderSummary(data){
+    let totalCrewCount = data.length; 
+    document.getElementById("totalCrew").textContent = totalCrewCount;
+    
+    const permanentCount = data.filter(x => 
+      (x.latest.allotmentType || "").toLowerCase() === "permanent"
+    ).length;
+
+    const temporaryCount = data.filter(x => 
+      (x.latest.allotmentType || "").toLowerCase() === "temporary"
+    ).length;
+    
+    document.getElementById("permanentCount").textContent = permanentCount;
+    document.getElementById("temporaryCount").textContent = temporaryCount;
+    
+    const tempCrewList = data.filter(x =>
+      (x.latest.allotmentType || "").toLowerCase() === "temporary"
+    );
+
+    const tempCategoryMap = {};
+    tempCrewList.forEach(x => {
+      const type = x.latest.crewType || "UNKNOWN";
+      tempCategoryMap[type] = (tempCategoryMap[type] || 0) + 1;
+    });
+
+    const breakupText = Object.entries(tempCategoryMap)
+      .map(([k,v]) => `${v} ${k}`)
+      .join(", ");
+
+    document.getElementById("temporaryCategoryBreakup").textContent = breakupText ? `(${breakupText})` : "";
+    
+    document.getElementById("totalHQ").textContent = new Set(data.map(x => x.latest.hq)).size;
+    
+    // -----------------------------------------------------------------------
+    // EXACT UNIQUE CLI COUNT LINKED TO MAJORITY HQ LOGIC
+    // -----------------------------------------------------------------------
+    const selectedHQ = document.getElementById("hqFilter").value.toLowerCase();
+    let finalCLICount = 0;
+
+    if (!selectedHQ) {
+      finalCLICount = new Set(latestProcessedCrew.map(x => x.latest.cliName).filter(Boolean)).size;
+    } else {
+      const tempMap = {};
+      latestProcessedCrew.forEach(item => {
+        const cli = item.latest.cliName;
+        if (cli) {
+          if (!tempMap[cli]) tempMap[cli] = [];
+          tempMap[cli].push(item);
+        }
       });
 
-      renderDashboard(filtered);
+      Object.keys(tempMap).forEach(cli => {
+        const list = tempMap[cli];
+        const hqCount = {};
 
-      const cliPanel = document.getElementById("cliSummaryPanel");
-      if(cliPanel.classList.contains("show")){ 
-        renderCLISummary(); 
-      }
+        list.forEach(x => {
+          const hq = x.latest.hq || "Unknown";
+          hqCount[hq] = (hqCount[hq] || 0) + 1;
+        });
 
-      const totalCrewPanel = document.getElementById("totalCrewSummaryPanel");
-      if(totalCrewPanel.classList.contains("show")){
-        renderTotalCrewSummary();
-      }
-    }
-    // ==========================
-    // AUTO REFRESH
-    // ==========================
-    fetchData();
-    setInterval(()=>{ fetchData(); },60000);
+        let originalHQ = "";
+        let maxHQ = 0;
+        Object.keys(hqCount).forEach(hq => {
+          if (hqCount[hq] > maxHQ) {
+            maxHQ = hqCount[hq]; originalHQ = hq;
+          }
+        });
 
-  function detectDateWiseChanges(records){
-  missingCrew = [];
-  newCrew = [];
-  missingCLI = [];
-  newCLI = [];
-
-  // 1. Row sequence ke hisab se absolute latest record nikalne ka solid logic
-  const latestRecordMap = {};
-  records.forEach(row => {
-    const emp = row[4]; // EMP Code
-    if(!emp) return;
-    // Jo row neeche aayegi, wo apne aap purani entry ko overwrite kar degi
-    latestRecordMap[emp] = row;
-  });
-
-  // 2. Global variable updates to contain ONLY active crew
-  const activeEmpCodes = Object.values(latestRecordMap)
-    .filter(row => (row[11] || "ACTIVE").toUpperCase() === "ACTIVE")
-    .map(row => row[4]);
-
-  latestProcessedCrew = processedCrew.filter(x => activeEmpCodes.includes(x.latest.empCode));
-
-  // 3. INACTIVE Crew population (Exact entries jo sheet ke last state mein INACTIVE hain)
-  Object.values(latestRecordMap).forEach(row => {
-    if((row[11] || "ACTIVE").toUpperCase() === "INACTIVE") {
-      missingCrew.push({
-        latest: {
-          crewName: row[1] || "Unknown",
-          empCode: row[4],
-          cliName: row[6] || "No CLI"
+        if (originalHQ.toLowerCase() === selectedHQ) {
+          finalCLICount++;
         }
       });
     }
-  });
 
-  // =======================================================================
-  // 4. MASTER INACTIVE CLI DETECTION LOGIC (Mohammad Rustam Khan Special Update)
-  // =======================================================================
-  // Pure sheet se aaj tak ke sabhi unique CLIs ki master list nikalen
-  const allTimeCLIs = new Set(records.map(row => row[6]).filter(Boolean));
+    document.getElementById("totalCLI").textContent = finalCLICount;
+    // -----------------------------------------------------------------------
 
-  // Jo crew abhi pure dashboard par ACTIVE hain, unke current CLIs ka Set banaye
-  const activeLatestCLISet = new Set(latestProcessedCrew.map(x => x.latest.cliName).filter(Boolean));
+    const changed = data.filter(x => x.history.hq.length > 1 || x.history.cli.length > 1 || x.history.crewId.length > 1).length;
 
-  // Inactive CLI = Jo pehle data mein tha, par ab kisi bhi ACTIVE crew ke paas nahi bacha (All 10 crew moved away)
-  missingCLI = [...allTimeCLIs].filter(cli => !activeLatestCLISet.has(cli));
-
-
-  // =======================================================================
-  // 5. DATE WISE NEW CREW & NEW CLI DETECTION (Sirf comparison ke liye date use hogi)
-  // =======================================================================
-  const allDates = [...new Set(records.map(x => x[8]))]
-    .filter(Boolean)
-    .sort((a,b)=> new Date(a) - new Date(b));
-
-  if(allDates.length < 2) return; // Agar sheet me single date hai toh yahan se safe return ho jayega
-
-  const latestDate = allDates[allDates.length - 1];
-  const previousDate = allDates[allDates.length - 2];
-
-  const latestRows = records.filter(x => x[8] === latestDate);
-  const previousRows = records.filter(x => x[8] === previousDate);
-
-  const previousEmpSet = new Set(previousRows.map(x => x[4]));
-  const latestEmpSet = new Set(latestRows.map(x => x[4]));
-
-  // New Crew detection (Jo pichli date par nahi the, par latest date par naye aaye)
-  const newEmpCodes = [...latestEmpSet].filter(emp => !previousEmpSet.has(emp));
-  newCrew = processedCrew.filter(x => newEmpCodes.includes(x.latest.empCode) && activeEmpCodes.includes(x.latest.empCode));
-
-  // New CLI detection (Jo pichli date par nahi tha, par latest date par pehli baar assign hua)
-  const previousCLI = new Set(previousRows.map(x => x[6]).filter(Boolean));
-  const latestCLI = new Set(latestRows.map(x => x[6]).filter(Boolean));
-  newCLI = [...latestCLI].filter(cli => !previousCLI.has(cli));
-}
-    function showCrewPopup(title, crewList){
-      document.getElementById("crewPopup").style.display = "flex";
-      document.getElementById("popupTitle").innerHTML = title;
-      document.getElementById("popupList").innerHTML = crewList.map(x => `• ${x}`).join("<br>");
-    }
-
-    function closePopup(){
-      document.getElementById("crewPopup").style.display = "none";
-    }
-
-   function createCrewTable(title, data, bgColor){
-
-  if(data.length === 0) return "";
-
-  let table = `
-    <div style="margin-bottom:18px;">
-
-      <div style="
-        font-size:16px;
-        font-weight:700;
-        margin-bottom:8px;
-      ">
-        ${title}
-      </div>
-
-      <table style="
-        width:100%;
-        border-collapse:collapse;
-        background:${bgColor};
-      ">
-        <tr>
-          <th style="border:1px solid black;padding:8px;">#</th>
-          <th style="border:1px solid black;padding:8px;">Name</th>
-          <th style="border:1px solid black;padding:8px;">Crew ID</th>
-          <th style="border:1px solid black;padding:8px;">HQ</th>
-          <th style="border:1px solid black;padding:8px;">Allotment</th>
-        </tr>
-  `;
-
-  data.forEach((x,index)=>{
-
-    const color =
-      (x.allotment || "").toLowerCase() === "temporary"
-      ? "#dc2626"
-      : "#16a34a";
-
-    table += `
-      <tr>
-        <td style="border:1px solid black;padding:6px;text-align:center;">
-          ${index + 1}
-        </td>
-
-        <td style="border:1px solid black;padding:6px;">
-          ${x.name}
-        </td>
-
-        <td style="border:1px solid black;padding:6px;">
-          ${x.id}
-        </td>
-
-        <td style="border:1px solid black;padding:6px;">
-          ${x.hq}
-        </td>
-
-        <td style="
-          border:1px solid black;
-          padding:6px;
-          color:${color};
-          font-weight:700;
-        ">
-          ${x.allotment || "Permanent"}
-        </td>
-      </tr>
-    `;
-  });
-
-  table += `
-      </table>
-    </div>
-  `;
-
-  return table;
-}
-
-function showChangePopup(title, incoming, outgoing, previousList, currentList){
-
-  document.getElementById("crewPopup").style.display = "flex";
-
-  let html = "";
-
-  html += createCrewTable(
-    "Previous Crew",
-    previousList,
-    "#fef2f2"
-  );
-
-  html += createCrewTable(
-    "Current Crew",
-    currentList,
-    "#f0fdf4"
-  );
-
-  if(incoming.length > 0){
-
-    html += `
-      <div style="
-        margin-top:15px;
-        padding:12px;
-        border-radius:10px;
-        background:#dcfce7;
-      ">
-        <b style="color:#15803d;">
-          Incoming Crew
-        </b>
-
-        <br><br>
-
-        ${incoming.join("<br>")}
-      </div>
-    `;
+    document.getElementById("changedCrew").textContent = changed;
+    document.getElementById("missingCrewCount").textContent = missingCrew.length;
+    document.getElementById("missingCLICount").textContent = missingCLI.length;
+    document.getElementById("newCrewCount").textContent = newCrew.length;
+    document.getElementById("newCLICount").textContent = newCLI.length;
   }
 
-  if(outgoing.length > 0){
-
-    html += `
-      <div style="
-        margin-top:15px;
-        padding:12px;
-        border-radius:10px;
-        background:#fee2e2;
-      ">
-        <b style="color:#b91c1c;">
-          Outgoing Crew
-        </b>
-
-        <br><br>
-
-        ${outgoing.join("<br>")}
-      </div>
-    `;
+  // ==========================
+  // DASHBOARD
+  // ==========================
+  function renderDashboard(data){
+    renderSummary(data);
+    renderCLISection(data);
   }
 
-  document.getElementById("popupTitle").innerHTML = title;
-  document.getElementById("popupList").innerHTML = html;
-}
-     
-    function showMissingCrewPopup(){
-      document.getElementById("crewPopup").style.display = "flex";
-      document.getElementById("popupTitle").innerHTML = "Inactive Crew";
-      let html = "";
-      missingCrew.forEach(x => {
-        html += `<div style="margin-bottom:10px; padding:10px; border:1px solid #fecaca; border-radius:10px; background:#fef2f2;"><b>${x.latest.crewName}</b><br>EMP : ${x.latest.empCode}<br>Last CLI : ${x.latest.cliName}</div>`;
-      });
-      if(missingCrew.length === 0){ html = "No Inactive Crew"; }
-      document.getElementById("popupList").innerHTML = html;
-    }
+  // ==========================
+  // CREW TYPE COUNT
+  // ==========================
+  function getLPCount(list){ return list.filter(x => ["LPM","LPP","LPG"].includes(x.latest.crewType)).length; }
+  // Fixed SHT mapping alignment
+  function getSHTCount(list){ return list.filter(x => ["SHT","SSHT"].includes(x.latest.crewType)).length; }
+  function getALPCount(list){ return list.filter(x => ["ALP","SALP"].includes(x.latest.crewType)).length; }
 
-    function showMissingCLIPopup(){
-      document.getElementById("crewPopup").style.display = "flex";
-      document.getElementById("popupTitle").innerHTML = "Inactive CLI";
-      let html = "";
-      missingCLI.forEach(cli => { html += `• ${cli}<br>`; });
-      if(missingCLI.length === 0){ html = "No Inactive CLI"; }
-      document.getElementById("popupList").innerHTML = html;
-    }
+  // ==========================
+  // CLI SECTION
+  // ==========================
+  function renderCLISection(data){
+    const container = document.getElementById("cliContainer");
+    container.innerHTML = "";
+    const cliMap = {};
 
-    function showNewCrewPopup(){
-      document.getElementById("crewPopup").style.display = "flex";
-      document.getElementById("popupTitle").innerHTML = "New Crew";
-      let html = "";
-      newCrew.forEach(x => {
-        html += `<div style="margin-bottom:10px; padding:10px; border:1px solid #86efac; border-radius:10px; background:#f0fdf4;"><b>${x.latest.crewName}</b><br>EMP : ${x.latest.empCode}<br>CLI : ${x.latest.cliName}</div>`;
-      });
-      if(newCrew.length === 0){ html = "No New Crew"; }
-      document.getElementById("popupList").innerHTML = html;
-    }
-
-    function showNewCLIPopup(){
-      document.getElementById("crewPopup").style.display = "flex";
-      document.getElementById("popupTitle").innerHTML = "New CLI";
-      let html = "";
-      newCLI.forEach(cli => { html += `• ${cli}<br>`; });
-      if(newCLI.length === 0){ html = "No New CLI"; }
-      document.getElementById("popupList").innerHTML = html;
-    }
-
-    function showHQCrewPopup(cli, hq, crewList){
-      document.getElementById("crewPopup").style.display = "flex";
-      document.getElementById("popupTitle").innerHTML = `${cli}<br>${hq} Crew`;
-      let html = "";
-      crewList.forEach(x => {
-        html += `<div style="padding:10px; margin-bottom:8px; border:1px solid #ddd; border-radius:10px; background:#f8fafc;"><b>${x.crewName}</b><br>Crew ID : ${x.crewId}<br>Designation : ${x.desg}</div>`;
-      });
-      document.getElementById("popupList").innerHTML = html;
-    }
-   function showTemporaryCrewPopup(cli, crewList){
-
-  document.getElementById("crewPopup").style.display = "flex";
-
-  document.getElementById("popupTitle").innerHTML =
-    `${cli} Temporary Crew Details`;
-
-  let html = `
-    <table style="
-      width:100%;
-      border-collapse:collapse;
-    ">
-      <tr>
-        <th style="border:1px solid black;padding:8px;">#</th>
-        <th style="border:1px solid black;padding:8px;">Crew Name</th>
-        <th style="border:1px solid black;padding:8px;">Crew ID</th>
-        <th style="border:1px solid black;padding:8px;">Designation</th>
-        <th style="border:1px solid black;padding:8px;">Grade</th>
-        <th style="border:1px solid black;padding:8px;">Original CLI</th>
-      </tr>
-  `;
-
-  crewList.forEach((x,index)=>{
-
-    html += `
-      <tr>
-        <td style="border:1px solid black;padding:6px;text-align:center;">
-          ${index + 1}
-        </td>
-
-        <td style="border:1px solid black;padding:6px;">
-          ${x.name}
-        </td>
-
-        <td style="border:1px solid black;padding:6px;">
-          ${x.id}
-        </td>
-
-        <td style="border:1px solid black;padding:6px;">
-          ${x.desg}
-        </td>
-
-        <td style="border:1px solid black;padding:6px;">
-          ${x.grade}
-        </td>
-
-        <td style="
-          border:1px solid black;
-          padding:6px;
-          font-weight:700;
-          color:#dc2626;
-        ">
-          ${x.originalCLI}
-        </td>
-      </tr>
-    `;
-  });
-
-  html += `</table>`;
-
-  document.getElementById("popupList").innerHTML = html;
-}
-function showTemporarySummaryPopup(){
-
-  const tempCrewList = latestProcessedCrew.filter(x =>
-    (x.latest.allotmentType || "").toLowerCase() === "temporary"
-  );
-
-  document.getElementById("crewPopup").style.display = "flex";
-
-  document.getElementById("popupTitle").innerHTML =
-    `Temporary Crew Details (${tempCrewList.length})`;
-
-  let html = `
-    <table style="
-      width:100%;
-      border-collapse:collapse;
-    ">
-      <tr>
-        <th style="border:1px solid black;padding:8px;">#</th>
-        <th style="border:1px solid black;padding:8px;">Crew Name</th>
-        <th style="border:1px solid black;padding:8px;">Crew ID</th>
-        <th style="border:1px solid black;padding:8px;">Category</th>
-        <th style="border:1px solid black;padding:8px;">Grade</th>
-        <th style="border:1px solid black;padding:8px;">HQ</th>
-        <th style="border:1px solid black;padding:8px;">Current CLI</th>
-        <th style="border:1px solid black;padding:8px;">Original CLI</th>
-      </tr>
-  `;
-
-  tempCrewList.forEach((x,index)=>{
-
-    html += `
-      <tr>
-
-        <td style="
-          border:1px solid black;
-          padding:6px;
-          text-align:center;
-        ">
-          ${index + 1}
-        </td>
-
-        <td style="border:1px solid black;padding:6px;">
-          ${x.latest.crewName}
-        </td>
-
-        <td style="border:1px solid black;padding:6px;">
-          ${x.latest.crewId}
-        </td>
-
-        <td style="border:1px solid black;padding:6px;">
-          ${x.latest.crewType}
-        </td>
-
-        <td style="border:1px solid black;padding:6px;">
-          ${x.latest.crewGrade}
-        </td>
-
-        <td style="border:1px solid black;padding:6px;">
-          ${x.latest.hq}
-        </td>
-
-        <td style="border:1px solid black;padding:6px;">
-          ${x.latest.cliName}
-        </td>
-
-        <td style="
-          border:1px solid black;
-          padding:6px;
-          color:#dc2626;
-          font-weight:700;
-        ">
-          ${x.latest.originalCLI || "-"}
-        </td>
-
-      </tr>
-    `;
-  });
-
-  html += `</table>`;
-
-  document.getElementById("popupList").innerHTML = html;
-}
-// ==========================================
-// FUNCTION TO SHOW SECTION CREW & DOWNLOAD EXCEL
-// ==========================================
-function showSectionCrewPopup(title, hqName, sectionTypes, specificGrade = null) {
-  document.getElementById("crewPopup").style.display = "flex";
-  document.getElementById("popupTitle").innerHTML = `${hqName} - ${title} Details`;
-
-  // Global active data ko filter karna
-  let data = latestProcessedCrew;
-  if (hqName !== "TOTAL") {
-    data = data.filter(x => (x.latest.hq || "").toLowerCase() === hqName.toLowerCase());
-  }
-
-  // Section types aur grades ke hisab se final filtering
-  let filteredCrew = data.filter(x => {
-    const typeMatch = sectionTypes.includes(x.latest.crewType);
-    const gradeMatch = specificGrade ? x.latest.crewGrade === specificGrade : true;
-    return typeMatch && gradeMatch;
-  }).map(x => ({
-    name: x.latest.crewName,
-    id: x.latest.crewId,
-    type: x.latest.crewType,
-    grade: x.latest.crewGrade,
-    hq: x.latest.hq,
-    cli: x.latest.cliName,
-    allotment: x.latest.allotmentType || "Permanent"
-  }));
-
-  if (filteredCrew.length === 0) {
-    document.getElementById("popupList").innerHTML = "No Crew Found in this Section.";
-    return;
-  }
-
-  // Popup HTML building with Download Button
-  let html = `
-    <div style="margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center;">
-      <span style="font-weight: 600; color: var(--text-muted);">Total Count: ${filteredCrew.length}</span>
-      <button id="downloadExcelBtn" style="background: var(--success); color: white; border: none; padding: 8px 16px; border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 12px;">
-        📥 Download Excel
-      </button>
-    </div>
-    <table style="width:100%; border-collapse:collapse; margin-top: 10px;">
-      <tr style="background: var(--primary); color: white;">
-        <th style="border:1px solid black; padding:6px;">#</th>
-        <th style="border:1px solid black; padding:6px;">Crew Name</th>
-        <th style="border:1px solid black; padding:6px;">Crew ID</th>
-        <th style="border:1px solid black; padding:6px;">Category</th>
-        <th style="border:1px solid black; padding:6px;">Grade</th>
-        <th style="border:1px solid black; padding:6px;">HQ</th>
-        <th style="border:1px solid black; padding:6px;">CLI Name</th>
-      </tr>
-  `;
-
-  filteredCrew.forEach((c, idx) => {
-    html += `
-      <tr>
-        <td style="border:1px solid black; padding:6px; text-align:center;">${idx + 1}</td>
-        <td style="border:1px solid black; padding:6px; text-align:left;">${c.name}</td>
-        <td style="border:1px solid black; padding:6px;">${c.id}</td>
-        <td style="border:1px solid black; padding:6px;">${c.type}</td>
-        <td style="border:1px solid black; padding:6px;">${c.grade}</td>
-        <td style="border:1px solid black; padding:6px;">${c.hq}</td>
-        <td style="border:1px solid black; padding:6px; text-align:left;">${c.cli}</td>
-      </tr>
-    `;
-  });
-  html += `</table>`;
-  document.getElementById("popupList").innerHTML = html;
-
-  // Stable Blob Method for Excel/CSV Download
-  document.getElementById("downloadExcelBtn").onclick = function() {
-    let csvContent = "\uFEFF#,Crew Name,Crew ID,Category,Grade,HQ,CLI Name,Allotment Type\n";
-    filteredCrew.forEach((c, idx) => {
-      csvContent += `"${idx + 1}","${c.name}","${c.id}","${c.type}","${c.grade}","${c.hq}","${c.cli}","${c.allotment}"\n`;
+    data.forEach(item => {
+      const cli = item.latest.cliName || "Unknown CLI";
+      if(!cliMap[cli]) cliMap[cli] = [];
+      cliMap[cli].push(item);
     });
-    
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.setAttribute("href", url);
-    link.setAttribute("download", `${hqName}_${title.replace(/\s+/g, '_')}_Crew_List.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-  };
-}
-    function switchCLITable(type){
 
-  currentCLITableView = type;
+    Object.keys(cliMap).sort((a,b)=>{
+      const hqA = cliMap[a].reduce((max,x,i,arr)=> arr.filter(y=> y.latest.hq===x.latest.hq).length > arr.filter(y=> y.latest.hq===max).length ? x.latest.hq : max, cliMap[a][0].latest.hq).toLowerCase();
+      const hqB = cliMap[b].reduce((max,x,i,arr)=> arr.filter(y=> y.latest.hq===x.latest.hq).length > arr.filter(y=> y.latest.hq===max).length ? x.latest.hq : max, cliMap[b][0].latest.hq).toLowerCase();
+      return hqA.localeCompare(hqB);
+    }).forEach(cli => {
+      const crewList = cliMap[cli];
+      const totalCrew = crewList.length;
+      const lp = getLPCount(crewList);
+      const sht = getSHTCount(crewList);
+      const alp = getALPCount(crewList);
+      const gradeA = crewList.filter(x => x.latest.crewGrade === "A").length;
+      const gradeB = crewList.filter(x => x.latest.crewGrade === "B").length;
+      const gradeC = crewList.filter(x => x.latest.crewGrade === "C").length;
+      const tempCrewCount = crewList.filter(x => (x.latest.allotmentType || "").toLowerCase() === "temporary").length;
 
-  const gradeTable = document.getElementById("gradeTableWrapper");
-  const categoryTable = document.getElementById("categoryTableWrapper");
-
-  const gradeBtn = document.getElementById("gradeBtn");
-  const categoryBtn = document.getElementById("categoryBtn");
-
-  if(type === "grade"){
-
-    gradeTable.style.display = "block";
-    categoryTable.style.display = "none";
-
-    gradeBtn.style.background = "var(--primary)";
-    gradeBtn.style.color = "white";
-
-    categoryBtn.style.background = "#cbd5e1";
-    categoryBtn.style.color = "black";
-
-  } else {
-
-    gradeTable.style.display = "none";
-    categoryTable.style.display = "block";
-
-    categoryBtn.style.background = "var(--primary)";
-    categoryBtn.style.color = "white";
-
-    gradeBtn.style.background = "#cbd5e1";
-    gradeBtn.style.color = "black";
-  }
-}
-
-    // ==========================
-    // TOTAL CREW SUMMARY
-    // ==========================
-    function toggleTotalCrewSummary(){
-      const panel = document.getElementById("totalCrewSummaryPanel");
-      panel.classList.toggle("show");
-      if(panel.classList.contains("show")){ renderTotalCrewSummary(); }
-    }
-
-    function renderTotalCrewSummary(){
-      const panel = document.getElementById("totalCrewSummaryPanel");
-      let data = latestProcessedCrew;
-      const selectedHQ = document.getElementById("hqFilter").value.toLowerCase();
-
-      if(selectedHQ){
-        data = latestProcessedCrew.filter(x => (x.latest.hq || "").toLowerCase() === selectedHQ);
-      }
-
-      const hqMap = {};
-      data.forEach(item => {
-        const hq = item.latest.hq || "Unknown";
-        if(!hqMap[hq]){ hqMap[hq] = []; }
-        hqMap[hq].push(item);
-      });
-
+      const cliCard = document.createElement("div");
+      cliCard.className = "cli-card";
+         
       let html = `
-        <div style="display:flex; gap:8px; margin-bottom:10px;">
-          <button onclick="switchTotalTable('grade')" id="totalGradeBtn" style="padding:8px 14px; border:none; border-radius:8px; background:var(--primary); color:white; font-weight:700; cursor:pointer; transition:0.3s;">Grade Wise</button>
-          <button onclick="switchTotalTable('category')" id="totalCategoryBtn" style="padding:8px 14px; border:none; border-radius:8px; background:#cbd5e1; color:black; font-weight:700; cursor:pointer; transition:0.3s;">Category Wise</button>
+        <div class="cli-header">
+          <div class="cli-name">${cli}</div>
+          <div class="cli-total">
+            Total : ${totalCrew} &nbsp;|&nbsp; LP : ${lp} &nbsp;|&nbsp; SHT : ${sht} &nbsp;|&nbsp; ALP : ${alp}
+            ${tempCrewCount > 0 ? `
+              <div style="margin-top:6px; color:#dc2626; font-weight:700; font-size:11px;">
+                (${tempCrewCount} Temporary Crew Allotted)
+              </div>
+            ` : ""}
+          </div>
+        </div>
+        <div class="stats-grid">
+          <div class="stat-box"><div class="stat-title">A Grade</div><div class="stat-value">${gradeA}</div></div>
+          <div class="stat-box"><div class="stat-title">B Grade</div><div class="stat-value">${gradeB}</div></div>
+          <div class="stat-box"><div class="stat-title">C Grade</div><div class="stat-value">${gradeC}</div></div>
         </div>
       `;
 
-      // GRADE WISE TABLE
-      html += `
-        <div id="totalGradeWrapper">
-        <table>
-          <tr><th rowspan="2">HQ</th><th colspan="4">LP</th><th rowspan="2">SHT</th><th colspan="3">ALP</th><th rowspan="2">TOTAL</th></tr>
-          <tr><th>A</th><th>B</th><th>C</th><th>LP TOTAL</th><th>ALP</th><th>SALP</th><th>TOTAL</th></tr>
-      `;
+      const crewTypes = ["LPM", "LPP", "LPG", "SHT", "SSHT", "ALP", "SALP"];
+      crewTypes.forEach(type => {
+        const filtered = crewList.filter(x => x.latest.crewType === type);
+        if(filtered.length === 0) return;
 
-      let grandLPA = 0; let grandLPB = 0; let grandLPC = 0; let grandLPTotal = 0;
-      let grandSHT = 0;
-      let grandALP = 0; let grandSALP = 0; let grandALPTotal = 0;
-      let grandTotal = 0;
+        html += `
+          <div class="crew-type-section">
+            <div class="crew-type-title"><span>${type}</span><span>${filtered.length}</span></div>
+        `;
 
-      Object.keys(hqMap).sort((a,b)=> a.localeCompare(b)).forEach(hq => {
-        const list = hqMap[hq];
-        const lpA = list.filter(x => ["LPM","LPP","LPG"].includes(x.latest.crewType) && x.latest.crewGrade === "A").length;
-        const lpB = list.filter(x => ["LPM","LPP","LPG"].includes(x.latest.crewType) && x.latest.crewGrade === "B").length;
-        const lpC = list.filter(x => ["LPM","LPP","LPG"].includes(x.latest.crewType) && x.latest.crewGrade === "C").length;
-        const lpTotal = lpA + lpB + lpC;
-        const sht = list.filter(x => ["SHT","SSHT"].includes(x.latest.crewType)).length;
-        const alp = list.filter(x => x.latest.crewType === "ALP").length;
-        const salp = list.filter(x => x.latest.crewType === "SALP").length;
-        const alpTotal = alp + salp;
-        const total = lpTotal + sht + alpTotal;
+        filtered.forEach(c => {
+          const hasChanges = c.history.hq.length > 1 || c.history.cli.length > 1 || c.history.crewId.length > 1;
+          const uniqueId = c.latest.empCode.replace(/\s/g,'');
+          const gradeClass = `grade-${c.latest.crewGrade}`;
 
-        grandLPA += lpA; grandLPB += lpB; grandLPC += lpC; grandLPTotal += lpTotal;
-        grandSHT += sht; grandALP += alp; grandSALP += salp; grandALPTotal += alpTotal; grandTotal += total;
-
-        html += `<tr>
-          <td>${hq}</td>
-          <td><span class="count-link" onclick="showSectionCrewPopup('LP-A Grade', '${hq}', ['LPM','LPP','LPG'], 'A')">${lpA}</span></td>
-          <td><span class="count-link" onclick="showSectionCrewPopup('LP-B Grade', '${hq}', ['LPM','LPP','LPG'], 'B')">${lpB}</span></td>
-          <td><span class="count-link" onclick="showSectionCrewPopup('LP-C Grade', '${hq}', ['LPM','LPP','LPG'], 'C')">${lpC}</span></td>
-          <td><span class="count-link" onclick="showSectionCrewPopup('LP TOTAL', '${hq}', ['LPM','LPP','LPG'])">${lpTotal}</span></td>
-          <td><span class="count-link" onclick="showSectionCrewPopup('SHT TOTAL', '${hq}', ['SHT','SSHT'])">${sht}</span></td>
-          <td><span class="count-link" onclick="showSectionCrewPopup('ALP Category', '${hq}', ['ALP'])">${alp}</span></td>
-          <td><span class="count-link" onclick="showSectionCrewPopup('SALP Category', '${hq}', ['SALP'])">${salp}</span></td>
-          <td><span class="count-link" onclick="showSectionCrewPopup('ALP TOTAL', '${hq}', ['ALP','SALP'])">${alpTotal}</span></td>
-          <td><span class="count-link" onclick="showSectionCrewPopup('GRAND TOTAL', '${hq}', ['LPM','LPP','LPG','SHT','SSHT','ALP','SALP'])"><b>${total}</b></span></td>
-        </tr>`;
+          html += `
+            <div class="crew-card ${hasChanges ? 'changed' : ''}">
+              <div class="crew-top">
+                <div>
+                  <div class="crew-name">${c.latest.crewName} <span class="grade-badge ${gradeClass}">${c.latest.crewGrade}</span></div>
+                  <div class="crew-info"><b>EMP :</b> ${c.latest.empCode} <br> <b>ID :</b> ${c.latest.crewId}</div>
+                </div>
+                ${hasChanges ? `<button class="change-btn" onclick="toggleChanges('${uniqueId}')">Changes</button>` : ''}
+              </div>
+              ${hasChanges ? `
+              <div class="change-details" id="change-${uniqueId}">
+                <table class="mini-table">
+                  <tr><th>Type</th><th>History</th></tr>
+                  <tr><td>HQ</td><td>${c.history.hq.join(" → ")}</td></tr>
+                  <tr><td>CLI</td><td>${c.history.cli.join(" → ")}</td></tr>
+                  <tr><td>ID</td><td>${c.history.crewId.join(" → ")}</td></tr>
+                </table>
+              </div>` : ''}
+            </div>
+          `;
+        });
+        html += `</div>`;
       });
 
-      // Grand Total Row for Grade Wise Table
-      html += `<tr style="background:#dbeafe; font-weight:700;">
-        <td>TOTAL</td>
-        <td><span class="count-link" onclick="showSectionCrewPopup('LP-A Grade', 'TOTAL', ['LPM','LPP','LPG'], 'A')">${grandLPA}</span></td>
-        <td><span class="count-link" onclick="showSectionCrewPopup('LP-B Grade', 'TOTAL', ['LPM','LPP','LPG'], 'B')">${grandLPB}</span></td>
-        <td><span class="count-link" onclick="showSectionCrewPopup('LP-C Grade', 'TOTAL', ['LPM','LPP','LPG'], 'C')">${grandLPC}</span></td>
-        <td><span class="count-link" onclick="showSectionCrewPopup('LP TOTAL', 'TOTAL', ['LPM','LPP','LPG'])">${grandLPTotal}</span></td>
-        <td><span class="count-link" onclick="showSectionCrewPopup('SHT TOTAL', 'TOTAL', ['SHT','SSHT'])">${grandSHT}</span></td>
-        <td><span class="count-link" onclick="showSectionCrewPopup('ALP Category', 'TOTAL', ['ALP'])">${grandALP}</span></td>
-        <td><span class="count-link" onclick="showSectionCrewPopup('SALP Category', 'TOTAL', ['SALP'])">${grandSALP}</span></td>
-        <td><span class="count-link" onclick="showSectionCrewPopup('ALP TOTAL', 'TOTAL', ['ALP','SALP'])">${grandALPTotal}</span></td>
-        <td><span class="count-link" onclick="showSectionCrewPopup('GRAND TOTAL', 'TOTAL', ['LPM','LPP','LPG','SHT','SSHT','ALP','SALP'])">${grandTotal}</span></td>
-      </tr></table></div>`;
+      cliCard.innerHTML = html;
+      container.appendChild(cliCard);
+    });
+  }
 
-      // CATEGORY TABLE
-      html += `
-        <div id="totalCategoryWrapper" style="display:none;">
-        <table>
-          <tr><th rowspan="2">HQ</th><th colspan="4">LP</th><th rowspan="2">SHT</th><th colspan="3">ALP</th><th rowspan="2">TOTAL</th></tr>
-          <tr><th>LPM</th><th>LPP</th><th>LPG</th><th>LP TOTAL</th><th>ALP</th><th>SALP</th><th>TOTAL</th></tr>
-      `;
+  function toggleChanges(id){
+    document.getElementById(`change-${id}`).classList.toggle("show");
+  }
 
-      let grandLPM = 0; let grandLPP = 0; let grandLPG = 0; let grandLPAll = 0;
-      let grandSHT2 = 0;
-      let grandALP2 = 0; let grandSALP2 = 0; let grandALPAll = 0;
-      let grandFinal = 0;
+  function toggleAllChanges(){
+    const panel = document.getElementById("globalChangePanel");
+    panel.classList.toggle("show");
+    if(panel.classList.contains("show")){
+      renderAllChanges();
+    }
+  }
 
-      Object.keys(hqMap).sort((a,b)=> a.localeCompare(b)).forEach(hq => {
-        const list = hqMap[hq];
-        const lpm = list.filter(x => x.latest.crewType === "LPM").length;
-        const lpp = list.filter(x => x.latest.crewType === "LPP").length;
-        const lpg = list.filter(x => x.latest.crewType === "LPG").length;
-        const lpTotal = lpm + lpp + lpg;
-        const sht = list.filter(x => ["SHT","SSHT"].includes(x.latest.crewType)).length;
-        const alp = list.filter(x => x.latest.crewType === "ALP").length;
-        const salp = list.filter(x => x.latest.crewType === "SALP").length;
-        const alpTotal = alp + salp;
-        const total = lpTotal + sht + alpTotal;
+  function renderAllChanges(){
+    const panel = document.getElementById("globalChangePanel");
+    const changedCrew = processedCrew.filter(item => item.history.hq.length > 1 || item.history.cli.length > 1 || item.history.crewId.length > 1);
 
-        grandLPM += lpm; grandLPP += lpp; grandLPG += lpg; grandLPAll += lpTotal;
-        grandSHT2 += sht; grandALP2 += alp; grandSALP2 += salp; grandALPAll += alpTotal; grandFinal += total;
-
-        html += `<tr>
-          <td>${hq}</td>
-          <td><span class="count-link" onclick="showSectionCrewPopup('LPM Category', '${hq}', ['LPM'])">${lpm}</span></td>
-          <td><span class="count-link" onclick="showSectionCrewPopup('LPP Category', '${hq}', ['LPP'])">${lpp}</span></td>
-          <td><span class="count-link" onclick="showSectionCrewPopup('LPG Category', '${hq}', ['LPG'])">${lpg}</span></td>
-          <td><span class="count-link" onclick="showSectionCrewPopup('LP TOTAL', '${hq}', ['LPM','LPP','LPG'])">${lpTotal}</span></td>
-          <td><span class="count-link" onclick="showSectionCrewPopup('SHT TOTAL', '${hq}', ['SHT','SSHT'])">${sht}</span></td>
-          <td><span class="count-link" onclick="showSectionCrewPopup('ALP Category', '${hq}', ['ALP'])">${alp}</span></td>
-          <td><span class="count-link" onclick="showSectionCrewPopup('SALP Category', '${hq}', ['SALP'])">${salp}</span></td>
-          <td><span class="count-link" onclick="showSectionCrewPopup('ALP TOTAL', '${hq}', ['ALP','SALP'])">${alpTotal}</span></td>
-          <td><span class="count-link" onclick="showSectionCrewPopup('GRAND TOTAL', '${hq}', ['LPM','LPP','LPG','SHT','SSHT','ALP','SALP'])"><b>${total}</b></span></td>
-        </tr>`;
-      });
-
-      // Grand Total Row for Category Wise Table
-      html += `<tr style="background:#dbeafe; font-weight:700;">
-        <td>TOTAL</td>
-        <td><span class="count-link" onclick="showSectionCrewPopup('LPM Category', 'TOTAL', ['LPM'])">${grandLPM}</span></td>
-        <td><span class="count-link" onclick="showSectionCrewPopup('LPP Category', 'TOTAL', ['LPP'])">${grandLPP}</span></td>
-        <td><span class="count-link" onclick="showSectionCrewPopup('LPG Category', 'TOTAL', ['LPG'])">${grandLPG}</span></td>
-        <td><span class="count-link" onclick="showSectionCrewPopup('LP TOTAL', 'TOTAL', ['LPM','LPP','LPG'])">${grandLPAll}</span></td>
-        <td><span class="count-link" onclick="showSectionCrewPopup('SHT TOTAL', 'TOTAL', ['SHT','SSHT'])">${grandSHT2}</span></td>
-        <td><span class="count-link" onclick="showSectionCrewPopup('ALP Category', 'TOTAL', ['ALP'])">${grandALP2}</span></td>
-        <td><span class="count-link" onclick="showSectionCrewPopup('SALP Category', 'TOTAL', ['SALP'])">${grandSALP2}</span></td>
-        <td><span class="count-link" onclick="showSectionCrewPopup('ALP TOTAL', 'TOTAL', ['ALP','SALP'])">${grandALPAll}</span></td>
-        <td><span class="count-link" onclick="showSectionCrewPopup('GRAND TOTAL', 'TOTAL', ['LPM','LPP','LPG','SHT','SSHT','ALP','SALP'])">${grandFinal}</span></td>
-      </tr></table></div>`;
-
-      panel.innerHTML = html;
+    if(changedCrew.length === 0){
+      panel.innerHTML = `<div class="loading">No Changes Found</div>`;
+      return;
     }
 
-    function switchTotalTable(type){
-      const grade = document.getElementById("totalGradeWrapper");
-      const category = document.getElementById("totalCategoryWrapper");
-      const gradeBtn = document.getElementById("totalGradeBtn");
-      const categoryBtn = document.getElementById("totalCategoryBtn");
+    let html = `<table><tr><th>Name</th><th>EMP</th><th>Current CLI</th><th>Current HQ</th><th>Changes</th></tr>`;
+    changedCrew.forEach(c => {
+      html += `
+      <tr>
+        <td>${c.latest.crewName}</td>
+        <td>${c.latest.empCode}</td>
+        <td>${c.latest.cliName}</td>
+        <td>${c.latest.hq}</td>
+        <td class="changes-cell">
+          <span class="history-label">HQ :</span> ${c.history.hq.join(" → ")}<br>
+          <span class="history-label">CLI :</span> ${c.history.cli.join(" → ")}<br>
+          <span class="history-label">ID :</span> ${c.history.crewId.join(" → ")}
+        </td>
+      </tr>`;
+    });
+    html += `</table>`;
+    panel.innerHTML = html;
+  }
 
-      if(type === "grade"){
-        grade.style.display = "block"; category.style.display = "none";
-        gradeBtn.style.background = "var(--primary)"; gradeBtn.style.color = "white";
-        categoryBtn.style.background = "#cbd5e1"; categoryBtn.style.color = "black";
-      } else {
-        grade.style.display = "none"; category.style.display = "block";
-        categoryBtn.style.background = "var(--primary)"; categoryBtn.style.color = "white";
-        gradeBtn.style.background = "#cbd5e1"; gradeBtn.style.color = "black";
+  function toggleCLISummary(){
+    const panel = document.getElementById("cliSummaryPanel");
+    panel.classList.toggle("show");
+    if(panel.classList.contains("show")){
+      renderCLISummary();
+    }
+  }
+
+  function getChangeDisplay(currentCount, incoming, outgoing){
+    if(incoming.length === 0 && outgoing.length === 0){
+      return `<span>${currentCount}</span>`;
+    }
+    const oldCount = currentCount - incoming.length + outgoing.length;
+    return `
+      <span style="color:#dc2626; font-weight:700;">${oldCount}</span>
+      <span style="color:#64748b; font-weight:700; padding:0 4px;">→</span>
+      <span style="color:#16a34a; font-weight:700;">${currentCount}</span>
+    `;
+  }
+
+  function renderCLISummary(){
+    const selectedHQ = document.getElementById("hqFilter").value.toLowerCase();
+    let baseData = latestProcessedCrew;
+
+    if(selectedHQ){
+      const allowedCLI = [];
+      const tempMap = {};
+
+      latestProcessedCrew.forEach(item => {
+        const cli = item.latest.cliName;
+        if(!tempMap[cli]) tempMap[cli] = [];
+        tempMap[cli].push(item);
+      });
+
+      Object.keys(tempMap).forEach(cli => {
+        const list = tempMap[cli];
+        const hqCount = {};
+
+        list.forEach(x => {
+          const hq = x.latest.hq || "Unknown";
+          hqCount[hq] = (hqCount[hq] || 0) + 1;
+        });
+
+        let originalHQ = "";
+        let maxHQ = 0;
+
+        Object.keys(hqCount).forEach(hq => {
+          if(hqCount[hq] > maxHQ){
+            maxHQ = hqCount[hq]; originalHQ = hq;
+          }
+        });
+
+        if(originalHQ.toLowerCase() === selectedHQ){ allowedCLI.push(cli); }
+      });
+
+      baseData = latestProcessedCrew.filter(x => allowedCLI.includes(x.latest.cliName));
+    }
+
+    const panel = document.getElementById("cliSummaryPanel");
+    const cliMap = {};
+
+    baseData.forEach(item => {  
+      const cli = item.latest.cliName || "Unknown";
+      if(!cliMap[cli]) cliMap[cli] = [];
+      cliMap[cli].push(item);
+    });
+
+    let html = `
+      <div style="display:flex; gap:8px; margin-bottom:10px;">
+        <button onclick="switchCLITable('grade')" id="gradeBtn" style="padding:8px 14px; border:none; border-radius:8px; background:var(--primary); color:white; font-weight:700; cursor:pointer; transition:0.3s;">Grade Wise</button>
+        <button onclick="switchCLITable('category')" id="categoryBtn" style="padding:8px 14px; border:none; border-radius:8px; background:#cbd5e1; color:black; font-weight:700; cursor:pointer; transition:0.3s;">Category Wise</button>
+      </div>
+
+      <div id="gradeTableWrapper">
+      <table>
+        <tr>
+          <th rowspan="2">CLI NAME</th>
+          <th rowspan="2">HQ</th>
+          <th colspan="4">LP</th>
+          <th rowspan="2">SHT</th>
+          <th rowspan="2">ALP</th>
+          <th rowspan="2">TOTAL</th>
+        </tr>
+        <tr>
+          <th>LP TOTAL</th>
+          <th>A</th>
+          <th>B</th>
+          <th>C</th>
+        </tr>
+    `;
+
+    Object.keys(cliMap).sort((a,b)=>{
+      const hqA = cliMap[a].reduce((max,x,i,arr)=> arr.filter(y=> y.latest.hq===x.latest.hq).length > arr.filter(y=> y.latest.hq===max).length ? x.latest.hq : max, cliMap[a][0].latest.hq).toLowerCase();
+      const hqB = cliMap[b].reduce((max,x,i,arr)=> arr.filter(y=> y.latest.hq===x.latest.hq).length > arr.filter(y=> y.latest.hq===max).length ? x.latest.hq : max, cliMap[b][0].latest.hq).toLowerCase();
+      return hqA.localeCompare(hqB);
+    }).forEach(cli => {
+      const list = cliMap[cli];
+      const hqCount = {};
+
+      list.forEach(x => {
+        const hq = x.latest.hq || "Unknown";
+        hqCount[hq] = (hqCount[hq] || 0) + 1;
+      });
+
+      let originalHQ = "";
+      let maxHQ = 0;
+      Object.keys(hqCount).forEach(hq => {
+        if(hqCount[hq] > maxHQ){ maxHQ = hqCount[hq]; originalHQ = hq; }
+      });
+
+      const lpA = list.filter(x => ["LPM","LPP","LPG"].includes(x.latest.crewType) && x.latest.crewGrade === "A");
+      const lpB = list.filter(x => ["LPM","LPP","LPG"].includes(x.latest.crewType) && x.latest.crewGrade === "B");
+      const lpC = list.filter(x => ["LPM","LPP","LPG"].includes(x.latest.crewType) && x.latest.crewGrade === "C");
+      const lpTotal = list.filter(x => ["LPM","LPP","LPG"].includes(x.latest.crewType));
+      const sht = list.filter(x => ["SHT","SSHT"].includes(x.latest.crewType));
+      const alp = list.filter(x => ["ALP","SALP"].includes(x.latest.crewType));
+      const tempCount = list.filter(x => (x.latest.allotmentType || "").toLowerCase() === "temporary").length;
+
+      const lpTotalIncoming = [], lpTotalOutgoing = [];
+      const lpAIncoming = [], lpAOutgoing = [];
+      const lpBIncoming = [], lpBOutgoing = [];
+      const lpCIncoming = [], lpCOutgoing = [];
+      const shtIncoming = [], shtOutgoing = [];
+      const alpIncoming = [], alpOutgoing = [];
+      const incomingCrew = [], outgoingCrew = [];
+
+      processedCrew.forEach(c => {
+        if(c.history.cli.length > 1){
+          const oldCLI = c.history.cli[0];
+          const currentCLI = c.latest.cliName;
+          const isLP = ["LPM","LPP","LPG"].includes(c.latest.crewType);
+
+          if(currentCLI === cli && oldCLI !== cli){ incomingCrew.push(`${c.latest.crewName} ← ${oldCLI}`); }
+          if(oldCLI === cli && currentCLI !== cli){ outgoingCrew.push(`${c.latest.crewName} → ${currentCLI}`); }
+
+          if(isLP && c.latest.crewGrade === "A"){
+            if(currentCLI === cli && oldCLI !== cli){ lpAIncoming.push(`${c.latest.crewName} ← ${oldCLI}`); }
+            if(oldCLI === cli && currentCLI !== cli){ lpAOutgoing.push(`${c.latest.crewName} → ${currentCLI}`); }
+          }
+          if(isLP && c.latest.crewGrade === "B"){
+            if(currentCLI === cli && oldCLI !== cli){ lpBIncoming.push(`${c.latest.crewName} ← ${oldCLI}`); }
+            if(oldCLI === cli && currentCLI !== cli){ lpBOutgoing.push(`${c.latest.crewName} → ${currentCLI}`); }
+          }
+          if(isLP && c.latest.crewGrade === "C"){
+            if(currentCLI === cli && oldCLI !== cli){ lpCIncoming.push(`${c.latest.crewName} ← ${oldCLI}`); }
+            if(oldCLI === cli && currentCLI !== cli){ lpCOutgoing.push(`${c.latest.crewName} → ${currentCLI}`); }
+          }
+          if(isLP){
+            if(currentCLI === cli && oldCLI !== cli){ lpTotalIncoming.push(`${c.latest.crewName} ← ${oldCLI}`); }
+            if(oldCLI === cli && currentCLI !== cli){ lpTotalOutgoing.push(`${c.latest.crewName} → ${currentCLI}`); }
+          }
+          if(["SHT","SSHT"].includes(c.latest.crewType)){
+            if(currentCLI === cli && oldCLI !== cli){ shtIncoming.push(`${c.latest.crewName} ← ${oldCLI}`); }
+            if(oldCLI === cli && currentCLI !== cli){ shtOutgoing.push(`${c.latest.crewName} → ${currentCLI}`); }
+          }
+          if(["ALP","SALP"].includes(c.latest.crewType)){
+            if(currentCLI === cli && oldCLI !== cli){ alpIncoming.push(`${c.latest.crewName} ← ${oldCLI}`); }
+            if(oldCLI === cli && currentCLI !== cli){ alpOutgoing.push(`${c.latest.crewName} → ${currentCLI}`); }
+          }
+        }
+      });
+
+      html += `
+      <tr>
+        <td>
+          ${cli}
+          ${list.some(x => (x.latest.allotmentType || "").toLowerCase() === "temporary") ? `
+            <div style="margin-top:4px; font-size:10px; font-weight:700; color:#dc2626;">
+              <span onclick='showTemporaryCrewPopup("${cli}", ${JSON.stringify(list.filter(x => (x.latest.allotmentType || "").toLowerCase() === "temporary").map(x => ({name: x.latest.crewName, id: x.latest.crewId, desg: x.latest.crewType, grade: x.latest.crewGrade, originalCLI: x.latest.originalCLI || "-"})))}' style="cursor:pointer; text-decoration:underline;">
+                (${tempCount} Crew Temporary Allotment - ${getTemporaryBreakdown(list, "grade")})
+              </span>
+            </div>` : ""}
+        </td>
+        <td>
+          ${originalHQ}
+          ${Object.keys(hqCount).filter(hq => hq !== originalHQ).length > 0 ? `
+            <div style="margin-top:4px; font-size:10px; font-weight:700; color:#dc2626;">
+              + ${Object.keys(hqCount).filter(hq => hq !== originalHQ).map(hq => `
+                <span onclick='showHQCrewPopup("${cli}", "${hq}", ${JSON.stringify(list.filter(x => x.latest.hq === hq).map(x => ({crewName: x.latest.crewName, crewId: x.latest.crewId, desg: x.latest.crewType})))})' style="cursor:pointer; color:#dc2626; font-weight:700;">
+                  ${hq} (${hqCount[hq]})
+                </span>`).join(", ")}
+            </div>` : ""}
+        </td>
+        <td><span class="count-link" onclick='showChangePopup("${cli} LP TOTAL", ${JSON.stringify(lpTotalIncoming)}, ${JSON.stringify(lpTotalOutgoing)}, ${JSON.stringify(buildPreviousList(lpTotal, lpTotalIncoming))}, ${JSON.stringify(buildCurrentList(lpTotal))})'>${getChangeDisplay(lpTotal.length, lpTotalIncoming, lpTotalOutgoing)}</span></td>
+        <td><span class="count-link" onclick='showChangePopup("${cli} LP-A", ${JSON.stringify(lpAIncoming)}, ${JSON.stringify(lpAOutgoing)}, ${JSON.stringify(buildPreviousList(lpA, lpAIncoming))}, ${JSON.stringify(buildCurrentList(lpA))})'>${getChangeDisplay(lpA.length, lpAIncoming, lpAOutgoing)}</span></td>
+        <td><span class="count-link" onclick='showChangePopup("${cli} LP-B", ${JSON.stringify(lpBIncoming)}, ${JSON.stringify(lpBOutgoing)}, ${JSON.stringify(buildPreviousList(lpB, lpBIncoming))}, ${JSON.stringify(buildCurrentList(lpB))})'>${getChangeDisplay(lpB.length, lpBIncoming, lpBOutgoing)}</span></td>
+        <td><span class="count-link" onclick='showChangePopup("${cli} LP-C", ${JSON.stringify(lpCIncoming)}, ${JSON.stringify(lpCOutgoing)}, ${JSON.stringify(buildPreviousList(lpC, lpCIncoming))}, ${JSON.stringify(buildCurrentList(lpC))})'>${getChangeDisplay(lpC.length, lpCIncoming, lpCOutgoing)}</span></td>
+        <td><span class="count-link" onclick='showChangePopup("${cli} SHT", ${JSON.stringify(shtIncoming)}, ${JSON.stringify(shtOutgoing)}, ${JSON.stringify(buildPreviousList(sht, shtIncoming))}, ${JSON.stringify(buildCurrentList(sht))})'>${getChangeDisplay(sht.length, shtIncoming, shtOutgoing)}</span></td>
+        <td><span class="count-link" onclick='showChangePopup("${cli} ALP", ${JSON.stringify(alpIncoming)}, ${JSON.stringify(alpOutgoing)}, ${JSON.stringify(buildPreviousList(alp, alpIncoming))}, ${JSON.stringify(buildCurrentList(alp))})'>${getChangeDisplay(alp.length, alpIncoming, alpOutgoing)}</span></td>
+        <td><span class="count-link" onclick='showChangePopup("${cli} TOTAL", ${JSON.stringify(incomingCrew)}, ${JSON.stringify(outgoingCrew)}, ${JSON.stringify(buildPreviousList(list, incomingCrew))}, ${JSON.stringify(buildCurrentList(list))})'>${getChangeDisplay(list.length, incomingCrew, outgoingCrew)}</span></td>
+      </tr>`;
+    });
+    html += `</table></div>`;
+
+    // ==========================
+    // CATEGORY TABLE
+    // ==========================
+    html += `
+      <div id="categoryTableWrapper" style="display:none;">
+      <table>
+        <tr><th rowspan="2">CLI NAME</th><th rowspan="2">HQ</th><th colspan="4">LP CATEGORY</th><th rowspan="2">SHT</th><th rowspan="2">ALP</th><th rowspan="2">TOTAL</th></tr>
+        <tr><th>LP TOTAL</th><th>LPM</th><th>LPP</th><th>LPG</th></tr>
+    `;
+
+    Object.keys(cliMap).sort((a,b)=>{
+      const hqA = cliMap[a].reduce((max,x,i,arr)=> arr.filter(y=> y.latest.hq===x.latest.hq).length > arr.filter(y=> y.latest.hq===max).length ? x.latest.hq : max, cliMap[a][0].latest.hq).toLowerCase();
+      const hqB = cliMap[b].reduce((max,x,i,arr)=> arr.filter(y=> y.latest.hq===x.latest.hq).length > arr.filter(y=> y.latest.hq===max).length ? x.latest.hq : max, cliMap[b][0].latest.hq).toLowerCase();
+      return hqA.localeCompare(hqB);
+    }).forEach(cli => {
+      const list = cliMap[cli];
+      const hqCount = {};
+
+      list.forEach(x => {
+        const hq = x.latest.hq || "Unknown";
+        hqCount[hq] = (hqCount[hq] || 0) + 1;
+      });
+
+      let originalHQ = "";
+      let maxHQ = 0;
+      Object.keys(hqCount).forEach(hq => {
+        if(hqCount[hq] > maxHQ){ maxHQ = hqCount[hq]; originalHQ = hq; }
+      });
+
+      const lpTotal = list.filter(x => ["LPM","LPP","LPG"].includes(x.latest.crewType));
+      const lpm = list.filter(x => x.latest.crewType === "LPM");
+      const lpp = list.filter(x => x.latest.crewType === "LPP");
+      const lpg = list.filter(x => x.latest.crewType === "LPG");
+      const sht = list.filter(x => ["SHT","SSHT"].includes(x.latest.crewType));
+      const alp = list.filter(x => ["ALP","SALP"].includes(x.latest.crewType));
+      const tempCount = list.filter(x => (x.latest.allotmentType || "").toLowerCase() === "temporary").length;
+
+      const lpTotalIncoming = [], lpTotalOutgoing = [];
+      const lpmIncoming = [], lpmOutgoing = [];
+      const lppIncoming = [], lppOutgoing = [];
+      const lpgIncoming = [], lpgOutgoing = [];
+      const shtIncoming = [], shtOutgoing = [];
+      const alpIncoming = [], alpOutgoing = [];
+      const incomingCrew = [], outgoingCrew = [];
+
+      processedCrew.forEach(c => {
+        if(c.history.cli.length > 1){
+          const oldCLI = c.history.cli[0];
+          const currentCLI = c.latest.cliName;
+
+          if(currentCLI === cli && oldCLI !== cli){ incomingCrew.push(`${c.latest.crewName} ← ${oldCLI}`); }
+          if(oldCLI === cli && currentCLI !== cli){ outgoingCrew.push(`${c.latest.crewName} → ${currentCLI}`); }
+
+          if(["LPM","LPP","LPG"].includes(c.latest.crewType)){
+            if(currentCLI === cli && oldCLI !== cli){ lpTotalIncoming.push(`${c.latest.crewName} ← ${oldCLI}`); }
+            if(oldCLI === cli && currentCLI !== cli){ lpTotalOutgoing.push(`${c.latest.crewName} → ${currentCLI}`); }
+          }
+          if(c.latest.crewType === "LPM"){
+            if(currentCLI === cli && oldCLI !== cli){ lpmIncoming.push(`${c.latest.crewName} ← ${oldCLI}`); }
+            if(oldCLI === cli && currentCLI !== cli){ lpmOutgoing.push(`${c.latest.crewName} → ${currentCLI}`); }
+          }
+          if(c.latest.crewType === "LPP"){
+            if(currentCLI === cli && oldCLI !== cli){ lppIncoming.push(`${c.latest.crewName} ← ${oldCLI}`); }
+            if(oldCLI === cli && currentCLI !== cli){ lppOutgoing.push(`${c.latest.crewName} → ${currentCLI}`); }
+          }
+          if(c.latest.crewType === "LPG"){
+            if(currentCLI === cli && oldCLI !== cli){ lpgIncoming.push(`${c.latest.crewName} ← ${oldCLI}`); }
+            if(oldCLI === cli && currentCLI !== cli){ lpgOutgoing.push(`${c.latest.crewName} → ${currentCLI}`); }
+          }
+          if(["SHT","SSHT"].includes(c.latest.crewType)){
+            if(currentCLI === cli && oldCLI !== cli){ shtIncoming.push(`${c.latest.crewName} ← ${oldCLI}`); }
+            if(oldCLI === cli && currentCLI !== cli){ shtOutgoing.push(`${c.latest.crewName} → ${currentCLI}`); }
+          }
+          if(["ALP","SALP"].includes(c.latest.crewType)){
+            if(currentCLI === cli && oldCLI !== cli){ alpIncoming.push(`${c.latest.crewName} ← ${oldCLI}`); }
+            if(oldCLI === cli && currentCLI !== cli){ alpOutgoing.push(`${c.latest.crewName} → ${currentCLI}`); }
+          }
+        }
+      });
+
+      html += `
+      <tr>
+        <td>
+          ${cli}
+          ${list.some(x => (x.latest.allotmentType || "").toLowerCase() === "temporary") ? `
+            <div style="margin-top:4px; font-size:10px; font-weight:700; color:#dc2626;">
+              <span onclick='showTemporaryCrewPopup("${cli}", ${JSON.stringify(list.filter(x => (x.latest.allotmentType || "").toLowerCase() === "temporary").map(x => ({name: x.latest.crewName, id: x.latest.crewId, desg: x.latest.crewType, grade: x.latest.crewGrade, originalCLI: x.latest.originalCLI || "-"})))}' style="cursor:pointer; text-decoration:underline;">
+                (${tempCount} Crew Temporary Allotment - ${getTemporaryBreakdown(list, "category")})
+              </span>
+            </div>` : ""}
+        </td>
+        <td>
+          ${originalHQ}
+          ${Object.keys(hqCount).filter(hq => hq !== originalHQ).length > 0 ? `
+            <div style="margin-top:4px; font-size:10px; font-weight:700; color:#dc2626;">
+              + ${Object.keys(hqCount).filter(hq => hq !== originalHQ).map(hq => `
+                <span onclick='showHQCrewPopup("${cli}", "${hq}", ${JSON.stringify(list.filter(x => x.latest.hq === hq).map(x => ({crewName: x.latest.crewName, crewId: x.latest.crewId, desg: x.latest.crewType})))})' style="cursor:pointer; color:#dc2626; font-weight:700;">
+                  ${hq} (${hqCount[hq]})
+                </span>`).join(", ")}
+            </div>` : ""}
+        </td>
+        <td><span class="count-link" onclick='showChangePopup("${cli} LP TOTAL", ${JSON.stringify(lpTotalIncoming)}, ${JSON.stringify(lpTotalOutgoing)}, ${JSON.stringify(buildPreviousList(lpTotal, lpTotalIncoming))}, ${JSON.stringify(buildCurrentList(lpTotal))})'>${getChangeDisplay(lpTotal.length, lpTotalIncoming, lpTotalOutgoing)}</span></td>
+        <td><span class="count-link" onclick='showChangePopup("${cli} LPM", ${JSON.stringify(lpmIncoming)}, ${JSON.stringify(lpmOutgoing)}, ${JSON.stringify(buildPreviousList(lpm, lpmIncoming))}, ${JSON.stringify(buildCurrentList(lpm))})'>${getChangeDisplay(lpm.length, lpmIncoming, lpmOutgoing)}</span></td>
+        <td><span class="count-link" onclick='showChangePopup("${cli} LPP", ${JSON.stringify(lppIncoming)}, ${JSON.stringify(lppOutgoing)}, ${JSON.stringify(buildPreviousList(lpp, lppIncoming))}, ${JSON.stringify(buildCurrentList(lpp))})'>${getChangeDisplay(lpp.length, lppIncoming, lppOutgoing)}</span></td>
+        <td><span class="count-link" onclick='showChangePopup("${cli} LPG", ${JSON.stringify(lpgIncoming)}, ${JSON.stringify(lpgOutgoing)}, ${JSON.stringify(buildPreviousList(lpg, lpgIncoming))}, ${JSON.stringify(buildCurrentList(lpg))})'>${getChangeDisplay(lpg.length, lpgIncoming, lpgOutgoing)}</span></td>
+        <td><span class="count-link" onclick='showChangePopup("${cli} SHT", ${JSON.stringify(shtIncoming)}, ${JSON.stringify(shtOutgoing)}, ${JSON.stringify(buildPreviousList(sht, shtIncoming))}, ${JSON.stringify(buildCurrentList(sht))})'>${getChangeDisplay(sht.length, shtIncoming, shtOutgoing)}</span></td>
+        <td><span class="count-link" onclick='showChangePopup("${cli} ALP", ${JSON.stringify(alpIncoming)}, ${JSON.stringify(alpOutgoing)}, ${JSON.stringify(buildPreviousList(alp, alpIncoming))}, ${JSON.stringify(buildCurrentList(alp))})'>${getChangeDisplay(alp.length, alpIncoming, alpOutgoing)}</span></td>
+        <td><span class="count-link" onclick='showChangePopup("${cli} TOTAL", ${JSON.stringify(incomingCrew)}, ${JSON.stringify(outgoingCrew)}, ${JSON.stringify(buildPreviousList(list, incomingCrew))}, ${JSON.stringify(buildCurrentList(list))})'>${getChangeDisplay(list.length, incomingCrew, outgoingCrew)}</span></td>
+      </tr>`;
+    });
+    html += `</table></div>`;
+    panel.innerHTML = html;
+    switchCLITable(currentCLITableView);
+  }
+
+  function buildPreviousList(currentList, incomingList){
+    return currentList
+      .filter(x => !incomingList.some(y => y.includes(x.latest.crewName)))
+      .map(x => ({ name: x.latest.crewName, id: x.latest.crewId, hq: x.latest.hq, allotment: x.latest.allotmentType }));
+  }
+
+  function buildCurrentList(currentList){
+    return currentList.map(x => ({ name: x.latest.crewName, id: x.latest.crewId, hq: x.latest.hq, allotment: x.latest.allotmentType }));
+  }
+
+  // ==========================
+  // FILTER
+  // ==========================
+  document.getElementById("hqFilter").addEventListener("change", filterData);
+  let debounceTimer;
+  document.getElementById("searchBox").addEventListener("keyup", ()=>{
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(filterData,300);
+  });
+
+  function getTemporaryBreakdown(list, mode){
+    const tempCrew = list.filter(x => (x.latest.allotmentType || "").toLowerCase() === "temporary");
+    if(tempCrew.length === 0) return "";
+    const countMap = {};
+    tempCrew.forEach(x => {
+      const key = mode === "grade" ? x.latest.crewGrade : x.latest.crewType;
+      countMap[key] = (countMap[key] || 0) + 1;
+    });
+    return Object.entries(countMap).map(([k,v]) => `${v} ${k}`).join(", ");
+  }
+
+ // =========================================================================
+  // FILTER DATA (FIXED FOR PERFECT ALL-HEADQUARTER SYNC WITH SUMMARY TABLE)
+  // =========================================================================
+  function filterData(){
+    const selectedHQ = document.getElementById("hqFilter").value.toLowerCase();
+    const search = document.getElementById("searchBox").value.toLowerCase();
+    
+    let baseData = latestProcessedCrew;
+
+    // 1. Sabse pehle valid crew types ka array define karein jo table boundaries se match kare
+    const validCrewTypes = ["LPM", "LPP", "LPG", "SHT", "SSHT", "ALP", "SALP"];
+
+    // 2. Global application data ko strictly filter karein (Chahe ALL ho ya specific HQ)
+    baseData = baseData.filter(x => validCrewTypes.includes(x.latest.crewType));
+
+    // 3. Agar specific Headquarters select kiya gaya hai, toh HQ wise bhi filter karein
+    if(selectedHQ){
+      baseData = baseData.filter(x => (x.latest.hq || "").toLowerCase() === selectedHQ);
+    }
+
+    // 4. Search Box functionality ko dynamically apply karein
+    const filtered = baseData.filter(item => {
+      return item.latest.crewName.toLowerCase().includes(search) || 
+             item.latest.empCode.toLowerCase().includes(search) || 
+             item.latest.crewId.toLowerCase().includes(search);
+    });
+
+    renderDashboard(filtered);
+
+    const cliPanel = document.getElementById("cliSummaryPanel");
+    if(cliPanel.classList.contains("show")){ 
+      renderCLISummary(); 
+    }
+
+    const totalCrewPanel = document.getElementById("totalCrewSummaryPanel");
+    if(totalCrewPanel.classList.contains("show")){
+      renderTotalCrewSummary();
+    }
+  }
+
+  fetchData();
+  setInterval(()=>{ fetchData(); },60000);
+
+  // =========================================================================
+  // DETECT DATE WISE CHANGES (FIXED FOR STRICT ALL-TIME NEW CREW & NEW CLI)
+  // =========================================================================
+  function detectDateWiseChanges(records){
+    missingCrew = []; newCrew = []; missingCLI = []; newCLI = [];
+
+    // 1. Sabse pehle tareekho (dates) ka pata lagayein taaki pata chale latest update kab hua
+    const allDates = [...new Set(records.map(x => x[8]))]
+      .filter(Boolean)
+      .sort((a,b) => new Date(a) - new Date(b));
+
+    if(allDates.length === 0) return;
+
+    // Sabsay aakhri tareekh (Latest Date) ko nikalen
+    const latestDate = allDates[allDates.length - 1];
+
+    const latestRecordMap = {};
+    records.forEach(row => {
+      const emp = row[4];
+      if(!emp) return;
+      latestRecordMap[emp] = row;
+    });
+
+    const activeEmpCodes = Object.values(latestRecordMap)
+      .filter(row => (row[11] || "ACTIVE").toUpperCase() === "ACTIVE")
+      .map(row => row[4]);
+
+    // Categories array for restriction alignment
+    const validCrewTypes = ["LPM", "LPP", "LPG", "SHT", "SSHT", "ALP", "SALP"];
+    
+    latestProcessedCrew = processedCrew.filter(x => 
+      activeEmpCodes.includes(x.latest.empCode) && 
+      validCrewTypes.includes(x.latest.crewType)
+    );
+
+    // 2. INACTIVE Crew population
+    Object.values(latestRecordMap).forEach(row => {
+      if((row[11] || "ACTIVE").toUpperCase() === "INACTIVE") {
+        missingCrew.push({
+          latest: { crewName: row[1] || "Unknown", empCode: row[4], cliName: row[6] || "No CLI" }
+        });
       }
+    });
+
+    // 3. MASTER INACTIVE CLI DETECTION LOGIC
+    const allTimeCLIs = new Set(records.map(row => row[6]).filter(Boolean));
+    const activeLatestCLISet = new Set(latestProcessedCrew.map(x => x.latest.cliName).filter(Boolean));
+    missingCLI = [...allTimeCLIs].filter(cli => !activeLatestCLISet.has(cli));
+
+    // =======================================================================
+    // 4. FIXED: STRICT ALL-TIME NEW CREW DETECTION LOGIC
+    // =======================================================================
+    // Pata lagayein ki latest date se pehle sheet mein kaun-kaun se EMP Codes the
+    const pastEmpSet = new Set();
+    records.forEach(row => {
+      if(row[8] !== latestDate && row[4]) {
+        pastEmpSet.add(row[4]);
+      }
+    });
+
+    // New Crew sirf wahi hai jiska EMP Code past database mein bilkul nahi tha, 
+    // par ab latest date par entry hui hai aur wo ACTIVE bhi hai.
+    newCrew = latestProcessedCrew.filter(x => 
+      x.latest.updateDate === latestDate && 
+      !pastEmpSet.has(x.latest.empCode)
+    );
+
+    // =======================================================================
+    // 5. FIXED: STRICT ALL-TIME NEW CLI DETECTION LOGIC
+    // =======================================================================
+    // Pata lagayein ki latest date se pehle sheet mein kaun-kaun se CLIs available the
+    const pastCLISet = new Set();
+    records.forEach(row => {
+      if(row[8] !== latestDate && row[6]) {
+        pastCLISet.add(row[6]);
+      }
+    });
+
+    // Latest date par aane wale unique active CLIs ko nikalen
+    const latestActiveCLIs = new Set(
+      latestProcessedCrew
+        .filter(x => x.latest.updateDate === latestDate)
+        .map(x => x.latest.cliName)
+        .filter(Boolean)
+    );
+
+    // New CLI sirf wahi hai jo past records mein bilkul nahi tha, par ab pehli baar aaya hai
+    newCLI = [...latestActiveCLIs].filter(cli => !pastCLISet.has(cli));
+    // =======================================================================
+  }
+  function showCrewPopup(title, crewList){
+    document.getElementById("crewPopup").style.display = "flex";
+    document.getElementById("popupTitle").innerHTML = title;
+    document.getElementById("popupList").innerHTML = crewList.map(x => `• ${x}`).join("<br>");
+  }
+
+  document.addEventListener("DOMContentLoaded", function() {
+    window.closePopup = function() {
+      document.getElementById("crewPopup").style.display = "none";
+    };
+  });
+
+  function createCrewTable(title, data, bgColor){
+    if(data.length === 0) return "";
+    let table = `
+      <div style="margin-bottom:18px;">
+        <div style="font-size:16px; font-weight:700; margin-bottom:8px;">${title}</div>
+        <table style="width:100%; border-collapse:collapse; background:${bgColor};">
+          <tr>
+            <th style="border:1px solid black;padding:8px;">#</th>
+            <th style="border:1px solid black;padding:8px;">Name</th>
+            <th style="border:1px solid black;padding:8px;">Crew ID</th>
+            <th style="border:1px solid black;padding:8px;">HQ</th>
+            <th style="border:1px solid black;padding:8px;">Allotment</th>
+          </tr>
+    `;
+    data.forEach((x,index)=>{
+      const color = (x.allotment || "").toLowerCase() === "temporary" ? "#dc2626" : "#16a34a";
+      table += `
+        <tr>
+          <td style="border:1px solid black;padding:6px;text-align:center;">${index + 1}</td>
+          <td style="border:1px solid black;padding:6px;">${x.name}</td>
+          <td style="border:1px solid black;padding:6px;">${x.id}</td>
+          <td style="border:1px solid black;padding:6px;">${x.hq}</td>
+          <td style="border:1px solid black;padding:6px; color:${color}; font-weight:700;">${x.allotment || "Permanent"}</td>
+        </tr>`;
+    });
+    table += `</table></div>`;
+    return table;
+  }
+
+  function showChangePopup(title, incoming, outgoing, previousList, currentList){
+    document.getElementById("crewPopup").style.display = "flex";
+    let html = "";
+    html += createCrewTable("Previous Crew", previousList, "#fef2f2");
+    html += createCrewTable("Current Crew", currentList, "#f0fdf4");
+
+    if(incoming.length > 0){
+      html += `
+        <div style="margin-top:15px; padding:12px; border-radius:10px; background:#dcfce7;">
+          <b style="color:#15803d;">Incoming Crew</b><br><br>${incoming.join("<br>")}
+        </div>`;
     }
+    if(outgoing.length > 0){
+      html += `
+        <div style="margin-top:15px; padding:12px; border-radius:10px; background:#fee2e2;">
+          <b style="color:#b91c1c;">Outgoing Crew</b><br><br>${outgoing.join("<br>")}
+        </div>`;
+    }
+    document.getElementById("popupTitle").innerHTML = title;
+    document.getElementById("popupList").innerHTML = html;
+  }
+       
+  function showMissingCrewPopup(){
+    document.getElementById("crewPopup").style.display = "flex";
+    document.getElementById("popupTitle").innerHTML = "Inactive Crew";
+    let html = "";
+    missingCrew.forEach(x => {
+      html += `<div style="margin-bottom:10px; padding:10px; border:1px solid #fecaca; border-radius:10px; background:#fef2f2;"><b>${x.latest.crewName}</b><br>EMP : ${x.latest.empCode}<br>Last CLI : ${x.latest.cliName}</div>`;
+    });
+    if(missingCrew.length === 0){ html = "No Inactive Crew"; }
+    document.getElementById("popupList").innerHTML = html;
+  }
+
+  function showMissingCLIPopup(){
+    document.getElementById("crewPopup").style.display = "flex";
+    document.getElementById("popupTitle").innerHTML = "Inactive CLI";
+    let html = "";
+    missingCLI.forEach(cli => { html += `• ${cli}<br>`; });
+    if(missingCLI.length === 0){ html = "No Inactive CLI"; }
+    document.getElementById("popupList").innerHTML = html;
+  }
+
+  function showNewCrewPopup(){
+    document.getElementById("crewPopup").style.display = "flex";
+    document.getElementById("popupTitle").innerHTML = "New Crew";
+    let html = "";
+    newCrew.forEach(x => {
+      html += `<div style="margin-bottom:10px; padding:10px; border:1px solid #86efac; border-radius:10px; background:#f0fdf4;"><b>${x.latest.crewName}</b><br>EMP : ${x.latest.empCode}<br>CLI : ${x.latest.cliName}</div>`;
+    });
+    if(newCrew.length === 0){ html = "No New Crew"; }
+    document.getElementById("popupList").innerHTML = html;
+  }
+
+  function showNewCLIPopup(){
+    document.getElementById("crewPopup").style.display = "flex";
+    document.getElementById("popupTitle").innerHTML = "New CLI";
+    let html = "";
+    newCLI.forEach(cli => { html += `• ${cli}<br>`; });
+    if(newCLI.length === 0){ html = "No New CLI"; }
+    document.getElementById("popupList").innerHTML = html;
+  }
+
+  function showHQCrewPopup(cli, hq, crewList){
+    document.getElementById("crewPopup").style.display = "flex";
+    document.getElementById("popupTitle").innerHTML = `${cli}<br>${hq} Crew`;
+    let html = "";
+    crewList.forEach(x => {
+      html += `<div style="padding:10px; margin-bottom:8px; border:1px solid #ddd; border-radius:10px; background:#f8fafc;"><b>${x.crewName}</b><br>Crew ID : ${x.crewId}<br>Designation : ${x.desg}</div>`;
+    });
+    document.getElementById("popupList").innerHTML = html;
+  }
+
+  function showTemporaryCrewPopup(cli, crewList){
+    document.getElementById("crewPopup").style.display = "flex";
+    document.getElementById("popupTitle").innerHTML = `${cli} Temporary Crew Details`;
+    let html = `
+      <table style="width:100%; border-collapse:collapse;">
+        <tr>
+          <th style="border:1px solid black;padding:8px;">#</th>
+          <th style="border:1px solid black;padding:8px;">Crew Name</th>
+          <th style="border:1px solid black;padding:8px;">Crew ID</th>
+          <th style="border:1px solid black;padding:8px;">Designation</th>
+          <th style="border:1px solid black;padding:8px;">Grade</th>
+          <th style="border:1px solid black;padding:8px;">Original CLI</th>
+        </tr>
+    `;
+    crewList.forEach((x,index)=>{
+      html += `
+        <tr>
+          <td style="border:1px solid black;padding:6px;text-align:center;">${index + 1}</td>
+          <td style="border:1px solid black;padding:6px;">${x.name}</td>
+          <td style="border:1px solid black;padding:6px;">${x.id}</td>
+          <td style="border:1px solid black;padding:6px;">${x.desg}</td>
+          <td style="border:1px solid black;padding:6px;">${x.grade}</td>
+          <td style="border:1px solid black;padding:6px; font-weight:700; color:#dc2626;">${x.originalCLI}</td>
+        </tr>`;
+    });
+    html += `</table>`;
+    document.getElementById("popupList").innerHTML = html;
+  }
+
+  function showTemporarySummaryPopup(){
+    const tempCrewList = latestProcessedCrew.filter(x => (x.latest.allotmentType || "").toLowerCase() === "temporary");
+    document.getElementById("crewPopup").style.display = "flex";
+    document.getElementById("popupTitle").innerHTML = `Temporary Crew Details (${tempCrewList.length})`;
+    let html = `
+      <table style="width:100%; border-collapse:collapse;">
+        <tr>
+          <th style="border:1px solid black;padding:8px;">#</th>
+          <th style="border:1px solid black;padding:8px;">Crew Name</th>
+          <th style="border:1px solid black;padding:8px;">Crew ID</th>
+          <th style="border:1px solid black;padding:8px;">Category</th>
+          <th style="border:1px solid black;padding:8px;">Grade</th>
+          <th style="border:1px solid black;padding:8px;">HQ</th>
+          <th style="border:1px solid black;padding:8px;">Current CLI</th>
+          <th style="border:1px solid black;padding:8px;">Original CLI</th>
+        </tr>
+    `;
+    tempCrewList.forEach((x,index)=>{
+      html += `
+        <tr>
+          <td style="border:1px solid black;padding:6px;text-align:center;">${index + 1}</td>
+          <td style="border:1px solid black;padding:6px;">${x.latest.crewName}</td>
+          <td style="border:1px solid black;padding:6px;">${x.latest.crewId}</td>
+          <td style="border:1px solid black;padding:6px;">${x.latest.crewType}</td>
+          <td style="border:1px solid black;padding:6px;">${x.latest.crewGrade}</td>
+          <td style="border:1px solid black;padding:6px;">${x.latest.hq}</td>
+          <td style="border:1px solid black;padding:6px;">${x.latest.cliName}</td>
+          <td style="border:1px solid black;padding:6px; color:#dc2626; font-weight:700;">${x.latest.originalCLI || "-"}</td>
+        </tr>`;
+    });
+    html += `</table>`;
+    document.getElementById("popupList").innerHTML = html;
+  }
+
+  function showSectionCrewPopup(title, hqName, sectionTypes, specificGrade = null) {
+    document.getElementById("crewPopup").style.display = "flex";
+    document.getElementById("popupTitle").innerHTML = `${hqName} - ${title} Details`;
+
+    let data = latestProcessedCrew;
+    if (hqName !== "TOTAL") {
+      data = data.filter(x => (x.latest.hq || "").toLowerCase() === hqName.toLowerCase());
+    }
+
+    let filteredCrew = data.filter(x => {
+      const typeMatch = sectionTypes.includes(x.latest.crewType);
+      const gradeMatch = specificGrade ? x.latest.crewGrade === specificGrade : true;
+      return typeMatch && gradeMatch;
+    }).map(x => ({
+      name: x.latest.crewName, id: x.latest.crewId, type: x.latest.crewType, grade: x.latest.crewGrade, hq: x.latest.hq, cli: x.latest.cliName, allotment: x.latest.allotmentType || "Permanent"
+    }));
+
+    if (filteredCrew.length === 0) {
+      document.getElementById("popupList").innerHTML = "No Crew Found in this Section.";
+      return;
+    }
+
+    let html = `
+      <div style="margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center;">
+        <span style="font-weight: 600; color: var(--text-muted);">Total Count: ${filteredCrew.length}</span>
+        <button id="downloadExcelBtn" style="background: var(--success); color: white; border: none; padding: 8px 16px; border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 12px;">📥 Download Excel</button>
+      </div>
+      <table style="width:100%; border-collapse:collapse; margin-top: 10px;">
+        <tr style="background: var(--primary); color: white;">
+          <th style="border:1px solid black; padding:6px;">#</th>
+          <th style="border:1px solid black; padding:6px;">Crew Name</th>
+          <th style="border:1px solid black; padding:6px;">Crew ID</th>
+          <th style="border:1px solid black; padding:6px;">Category</th>
+          <th style="border:1px solid black; padding:6px;">Grade</th>
+          <th style="border:1px solid black; padding:6px;">HQ</th>
+          <th style="border:1px solid black; padding:6px;">CLI Name</th>
+        </tr>
+    `;
+
+    filteredCrew.forEach((c, idx) => {
+      html += `
+        <tr>
+          <td style="border:1px solid black; padding:6px; text-align:center;">${idx + 1}</td>
+          <td style="border:1px solid black; padding:6px; text-align:left;">${c.name}</td>
+          <td style="border:1px solid black; padding:6px;">${c.id}</td>
+          <td style="border:1px solid black; padding:6px;">${c.type}</td>
+          <td style="border:1px solid black; padding:6px;">${c.grade}</td>
+          <td style="border:1px solid black; padding:6px;">${c.hq}</td>
+          <td style="border:1px solid black; padding:6px; text-align:left;">${c.cli}</td>
+        </tr>`;
+    });
+    html += `</table>`;
+    document.getElementById("popupList").innerHTML = html;
+
+    document.getElementById("downloadExcelBtn").onclick = function() {
+      let csvContent = "\uFEFF#,Crew Name,Crew ID,Category,Grade,HQ,CLI Name,Allotment Type\n";
+      filteredCrew.forEach((c, idx) => {
+        csvContent += `"${idx + 1}","${c.name}","${c.id}","${c.type}","${c.grade}","${c.hq}","${c.cli}","${c.allotment}"\n`;
+      });
+      
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.setAttribute("href", url);
+      link.setAttribute("download", `${hqName}_${title.replace(/\s+/g, '_')}_Crew_List.csv`);
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    };
+  }
+
+  function switchCLITable(type){
+    currentCLITableView = type;
+    const gradeTable = document.getElementById("gradeTableWrapper");
+    const categoryTable = document.getElementById("categoryTableWrapper");
+    const gradeBtn = document.getElementById("gradeBtn");
+    const categoryBtn = document.getElementById("categoryBtn");
+
+    if(type === "grade"){
+      gradeTable.style.display = "block"; categoryTable.style.display = "none";
+      gradeBtn.style.background = "var(--primary)"; gradeBtn.style.color = "white";
+      categoryBtn.style.background = "#cbd5e1"; categoryBtn.style.color = "black";
+    } else {
+      gradeTable.style.display = "none"; categoryTable.style.display = "block";
+      categoryBtn.style.background = "var(--primary)"; categoryBtn.style.color = "white";
+      gradeBtn.style.background = "#cbd5e1"; gradeBtn.style.color = "black";
+    }
+  }
+
+  // ==========================
+  // TOTAL CREW SUMMARY
+  // ==========================
+  function toggleTotalCrewSummary(){
+    const panel = document.getElementById("totalCrewSummaryPanel");
+    panel.classList.toggle("show");
+    if(panel.classList.contains("show")){ renderTotalCrewSummary(); }
+  }
+
+  function renderTotalCrewSummary(){
+    const panel = document.getElementById("totalCrewSummaryPanel");
+    let data = latestProcessedCrew;
+    const selectedHQ = document.getElementById("hqFilter").value.toLowerCase();
+
+    if(selectedHQ){
+      data = latestProcessedCrew.filter(x => (x.latest.hq || "").toLowerCase() === selectedHQ);
+    }
+
+    const hqMap = {};
+    data.forEach(item => {
+      const hq = item.latest.hq || "Unknown";
+      if(!hqMap[hq]){ hqMap[hq] = []; }
+      hqMap[hq].push(item);
+    });
+
+    let html = `
+      <div style="display:flex; gap:8px; margin-bottom:10px;">
+        <button onclick="switchTotalTable('grade')" id="totalGradeBtn" style="padding:8px 14px; border:none; border-radius:8px; background:var(--primary); color:white; font-weight:700; cursor:pointer; transition:0.3s;">Grade Wise</button>
+        <button onclick="switchTotalTable('category')" id="totalCategoryBtn" style="padding:8px 14px; border:none; border-radius:8px; background:#cbd5e1; color:black; font-weight:700; cursor:pointer; transition:0.3s;">Category Wise</button>
+      </div>
+    `;
+
+    html += `
+      <div id="totalGradeWrapper">
+      <table>
+        <tr><th rowspan="2">HQ</th><th colspan="4">LP</th><th rowspan="2">SHT</th><th colspan="3">ALP</th><th rowspan="2">TOTAL</th></tr>
+        <tr><th>A</th><th>B</th><th>C</th><th>LP TOTAL</th><th>ALP</th><th>SALP</th><th>TOTAL</th></tr>
+    `;
+
+    let grandLPA = 0, grandLPB = 0, grandLPC = 0, grandLPTotal = 0;
+    let grandSHT = 0;
+    let grandALP = 0, grandSALP = 0, grandALPTotal = 0;
+    let grandTotal = 0;
+
+    Object.keys(hqMap).sort((a,b)=> a.localeCompare(b)).forEach(hq => {
+      const list = hqMap[hq];
+      const lpA = list.filter(x => ["LPM","LPP","LPG"].includes(x.latest.crewType) && x.latest.crewGrade === "A").length;
+      const lpB = list.filter(x => ["LPM","LPP","LPG"].includes(x.latest.crewType) && x.latest.crewGrade === "B").length;
+      const lpC = list.filter(x => ["LPM","LPP","LPG"].includes(x.latest.crewType) && x.latest.crewGrade === "C").length;
+      const lpTotal = lpA + lpB + lpC;
+      const sht = list.filter(x => ["SHT","SSHT"].includes(x.latest.crewType)).length;
+      const alp = list.filter(x => x.latest.crewType === "ALP").length;
+      const salp = list.filter(x => x.latest.crewType === "SALP").length;
+      const alpTotal = alp + salp;
+      const total = lpTotal + sht + alpTotal;
+
+      grandLPA += lpA; grandLPB += lpB; grandLPC += lpC; grandLPTotal += lpTotal;
+      grandSHT += sht; grandALP += alp; grandSALP += salp; grandALPTotal += alpTotal; grandTotal += total;
+
+      html += `<tr>
+        <td>${hq}</td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('LP-A Grade', '${hq}', ['LPM','LPP','LPG'], 'A')">${lpA}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('LP-B Grade', '${hq}', ['LPM','LPP','LPG'], 'B')">${lpB}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('LP-C Grade', '${hq}', ['LPM','LPP','LPG'], 'C')">${lpC}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('LP TOTAL', '${hq}', ['LPM','LPP','LPG'])">${lpTotal}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('SHT TOTAL', '${hq}', ['SHT','SSHT'])">${sht}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('ALP Category', '${hq}', ['ALP'])">${alp}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('SALP Category', '${hq}', ['SALP'])">${salp}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('ALP TOTAL', '${hq}', ['ALP','SALP'])">${alpTotal}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('GRAND TOTAL', '${hq}', ['LPM','LPP','LPG','SHT','SSHT','ALP','SALP'])"><b>${total}</b></span></td>
+      </tr>`;
+    });
+
+    html += `<tr style="background:#dbeafe; font-weight:700;">
+      <td>TOTAL</td>
+      <td><span class="count-link" onclick="showSectionCrewPopup('LP-A Grade', 'TOTAL', ['LPM','LPP','LPG'], 'A')">${grandLPA}</span></td>
+      <td><span class="count-link" onclick="showSectionCrewPopup('LP-B Grade', 'TOTAL', ['LPM','LPP','LPG'], 'B')">${grandLPB}</span></td>
+      <td><span class="count-link" onclick="showSectionCrewPopup('LP-C Grade', 'TOTAL', ['LPM','LPP','LPG'], 'C')">${grandLPC}</span></td>
+      <td><span class="count-link" onclick="showSectionCrewPopup('LP TOTAL', 'TOTAL', ['LPM','LPP','LPG'])">${grandLPTotal}</span></td>
+      <td><span class="count-link" onclick="showSectionCrewPopup('SHT TOTAL', 'TOTAL', ['SHT','SSHT'])">${grandSHT}</span></td>
+      <td><span class="count-link" onclick="showSectionCrewPopup('ALP Category', 'TOTAL', ['ALP'])">${grandALP}</span></td>
+      <td><span class="count-link" onclick="showSectionCrewPopup('SALP Category', 'TOTAL', ['SALP'])">${grandSALP}</span></td>
+      <td><span class="count-link" onclick="showSectionCrewPopup('ALP TOTAL', 'TOTAL', ['ALP','SALP'])">${grandALPTotal}</span></td>
+      <td><span class="count-link" onclick="showSectionCrewPopup('GRAND TOTAL', 'TOTAL', ['LPM','LPP','LPG','SHT','SSHT','ALP','SALP'])">${grandTotal}</span></td>
+    </tr></table></div>`;
+
+    html += `
+      <div id="totalCategoryWrapper" style="display:none;">
+      <table>
+        <tr><th rowspan="2">HQ</th><th colspan="4">LP</th><th rowspan="2">SHT</th><th colspan="3">ALP</th><th rowspan="2">TOTAL</th></tr>
+        <tr><th>LPM</th><th>LPP</th><th>LPG</th><th>LP TOTAL</th><th>ALP</th><th>SALP</th><th>TOTAL</th></tr>
+    `;
+
+    let grandLPM = 0, grandLPP = 0, grandLPG = 0, grandLPAll = 0;
+    let grandSHT2 = 0;
+    let grandALP2 = 0, grandSALP2 = 0, grandALPAll = 0;
+    let grandFinal = 0;
+
+    Object.keys(hqMap).sort((a,b)=> a.localeCompare(b)).forEach(hq => {
+      const list = hqMap[hq];
+      const lpm = list.filter(x => x.latest.crewType === "LPM").length;
+      const lpp = list.filter(x => x.latest.crewType === "LPP").length;
+      const lpg = list.filter(x => x.latest.crewType === "LPG").length;
+      const lpTotal = lpm + lpp + lpg;
+      const sht = list.filter(x => ["SHT","SSHT"].includes(x.latest.crewType)).length;
+      const alp = list.filter(x => x.latest.crewType === "ALP").length;
+      const salp = list.filter(x => x.latest.crewType === "SALP").length;
+      const alpTotal = alp + salp;
+      const total = lpTotal + sht + alpTotal;
+
+      grandLPM += lpm; grandLPP += lpp; grandLPG += lpg; grandLPAll += lpTotal;
+      grandSHT2 += sht; grandALP2 += alp; grandSALP2 += salp; grandALPAll += alpTotal; grandFinal += total;
+
+      html += `<tr>
+        <td>${hq}</td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('LPM Category', '${hq}', ['LPM'])">${lpm}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('LPP Category', '${hq}', ['LPP'])">${lpp}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('LPG Category', '${hq}', ['LPG'])">${lpg}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('LP TOTAL', '${hq}', ['LPM','LPP','LPG'])">${lpTotal}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('SHT TOTAL', '${hq}', ['SHT','SSHT'])">${sht}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('ALP Category', '${hq}', ['ALP'])">${alp}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('SALP Category', '${hq}', ['SALP'])">${salp}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('ALP TOTAL', '${hq}', ['ALP','SALP'])">${alpTotal}</span></td>
+        <td><span class="count-link" onclick="showSectionCrewPopup('GRAND TOTAL', '${hq}', ['LPM','LPP','LPG','SHT','SSHT','ALP','SALP'])"><b>${total}</b></span></td>
+      </tr>`;
+    });
+
+    html += `<tr style="background:#dbeafe; font-weight:700;">
+      <td>TOTAL</td>
+      <td><span class="count-link" onclick="showSectionCrewPopup('LPM Category', 'TOTAL', ['LPM'])">${grandLPM}</span></td>
+      <td><span class="count-link" onclick="showSectionCrewPopup('LPP Category', 'TOTAL', ['LPP'])">${grandLPP}</span></td>
+      <td><span class="count-link" onclick="showSectionCrewPopup('LPG Category', 'TOTAL', ['LPG'])">${grandLPG}</span></td>
+      <td><span class="count-link" onclick="showSectionCrewPopup('LP TOTAL', 'TOTAL', ['LPM','LPP','LPG'])">${grandLPAll}</span></td>
+      <td><span class="count-link" onclick="showSectionCrewPopup('SHT TOTAL', 'TOTAL', ['SHT','SSHT'])">${grandSHT2}</span></td>
+      <td><span class="count-link" onclick="showSectionCrewPopup('ALP Category', 'TOTAL', ['ALP'])">${grandALP2}</span></td>
+      <td><span class="count-link" onclick="showSectionCrewPopup('SALP Category', 'TOTAL', ['SALP'])">${grandSALP2}</span></td>
+      <td><span class="count-link" onclick="showSectionCrewPopup('ALP TOTAL', 'TOTAL', ['ALP','SALP'])">${grandALPAll}</span></td>
+      <td><span class="count-link" onclick="showSectionCrewPopup('GRAND TOTAL', 'TOTAL', ['LPM','LPP','LPG','SHT','SSHT','ALP','SALP'])">${grandFinal}</span></td>
+    </tr></table></div>`;
+
+    panel.innerHTML = html;
+  }
+
+  function switchTotalTable(type){
+    const grade = document.getElementById("totalGradeWrapper");
+    const category = document.getElementById("totalCategoryWrapper");
+    const gradeBtn = document.getElementById("totalGradeBtn");
+    const categoryBtn = document.getElementById("totalCategoryBtn");
+
+    if(type === "grade"){
+      grade.style.display = "block"; category.style.display = "none";
+      gradeBtn.style.background = "var(--primary)"; gradeBtn.style.color = "white";
+      categoryBtn.style.background = "#cbd5e1"; categoryBtn.style.color = "black";
+    } else {
+      grade.style.display = "none"; category.style.display = "block";
+      categoryBtn.style.background = "var(--primary)"; categoryBtn.style.color = "white";
+      gradeBtn.style.background = "#cbd5e1"; gradeBtn.style.color = "black";
+    }
+  }
   </script>
 
 </body>
