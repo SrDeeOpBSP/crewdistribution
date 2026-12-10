@@ -153,7 +153,7 @@
        ========================== */
     .popup-overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, 0.7); backdrop-filter: blur(4px); display: none; align-items: center; justify-content: center; z-index: 9999; }
     .popup-box {
-      width: 90%; max-width: 650px; max-height: 85vh; overflow-y: auto;
+      width: 92%; max-width: 780px; max-height: 85vh; overflow-y: auto;
       background: white; border-radius: 16px; padding: 24px; border: 2px solid var(--primary);
       box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1); animation: popUp 0.3s cubic-bezier(0.16, 1, 0.3, 1);
     }
@@ -166,6 +166,21 @@
 
     .count-link { color: var(--primary); font-weight: 700; cursor: pointer; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
     .count-link:hover { color: var(--accent); }
+
+    .temp-cli-link {
+      cursor: pointer;
+      text-decoration: underline;
+      color: #dc2626;
+      font-weight: 700;
+      display: inline-block;
+      padding: 2px 4px;
+      border-radius: 4px;
+      transition: background 0.2s ease;
+    }
+    .temp-cli-link:hover {
+      background: #fee2e2;
+      color: #991b1b;
+    }
 
     .loading { text-align: center; padding: 40px; font-size: 18px; color: var(--primary); font-weight: 700; display: flex; flex-direction: column; align-items: center; gap: 10px; }
 
@@ -199,40 +214,40 @@
     </div>
 
     <div class="summary">
-     <div class="card clickable-card" onclick="toggleTotalCrewSummary()">
-  <h3>Total Crew</h3>
-  <h2 id="totalCrew">0</h2>
+      <div class="card clickable-card" onclick="toggleTotalCrewSummary()">
+        <h3>Total Crew</h3>
+        <h2 id="totalCrew">0</h2>
 
-  <div style="margin-top:8px; font-size:12px; font-weight:700;">
-    <span style="color:#16a34a;">
-      Permanent : <span id="permanentCount">0</span>
-    </span>
-    <br>
-   <span style="color:#dc2626;">
-  Temporary :
-  <span
-    id="temporaryCount"
-    class="count-link"
-    onclick="showTemporarySummaryPopup()"
-  >
-    0
-  </span>
+        <div style="margin-top:8px; font-size:12px; font-weight:700;">
+          <span style="color:#16a34a;">
+            Permanent : <span id="permanentCount">0</span>
+          </span>
+          <br>
+          <span style="color:#dc2626;">
+            Temporary :
+            <span
+              id="temporaryCount"
+              class="count-link"
+              onclick="event.stopPropagation(); showTemporarySummaryPopup();"
+            >
+              0
+            </span>
 
-  <span
-    id="temporaryCategoryBreakup"
-    style="
-      font-size:10px;
-      display:block;
-      margin-top:2px;
-      color:#dc2626;
-      font-weight:700;
-    "
-  ></span>
-</span>
-  </div>
+            <span
+              id="temporaryCategoryBreakup"
+              style="
+                font-size:10px;
+                display:block;
+                margin-top:2px;
+                color:#dc2626;
+                font-weight:700;
+              "
+            ></span>
+          </span>
+        </div>
 
-  <div class="click-text">View Summary</div>
-</div>
+        <div class="click-text">View Summary</div>
+      </div>
       <div class="card">
         <h3>Total HQ</h3>
         <h2 id="totalHQ">0</h2>
@@ -287,7 +302,7 @@
   </div>
 
   <script>
-// ==========================
+  // ==========================
   // CONFIG
   // ==========================
   const SHEET_ID = "1c5niOafzh20MEepDrnwjZSXBWfJoD87_efAoC1mwxb8";
@@ -303,6 +318,7 @@
   let newCLI = [];
   let previousCLICounts = JSON.parse(localStorage.getItem("previousCLICounts") || "{}");
   let currentCLITableView = "grade";
+  let currentCLIMapStore = {}; // Safe store for CLI popup lookups
 
   // ==========================
   // FETCH
@@ -322,7 +338,7 @@
   }
 
   // ==========================
-  // PROCESS DATA (FIXED FOR INITIAL RENDERING COUNTS)
+  // PROCESS DATA
   // ==========================
   function processData(rows){
     const records = rows.slice(1);
@@ -374,12 +390,8 @@
     processedCrew = activeCrewObjects;
     detectDateWiseChanges(records);
 
-    // -------------------------------------------------------------------------
-    // FIX: Initial base dataset setup using only strict table categories
-    // -------------------------------------------------------------------------
     const validCrewTypes = ["LPM", "LPP", "LPG", "SHT", "SSHT", "ALP", "SALP"];
     latestProcessedCrew = processedCrew.filter(x => validCrewTypes.includes(x.latest.crewType));
-    // -------------------------------------------------------------------------
 
     populateHQDropdown();
 
@@ -392,6 +404,7 @@
       filterData();
     }
   }
+
   // ==========================
   // HQ DROPDOWN
   // ==========================
@@ -412,7 +425,7 @@
   }
 
   // ==========================
-  // SUMMARY (FIXED FOR UNIQUE MAJORITY HQ CLI COUNT)
+  // SUMMARY
   // ==========================
   function renderSummary(data){
     let totalCrewCount = data.length; 
@@ -447,9 +460,6 @@
     
     document.getElementById("totalHQ").textContent = new Set(data.map(x => x.latest.hq)).size;
     
-    // -----------------------------------------------------------------------
-    // EXACT UNIQUE CLI COUNT LINKED TO MAJORITY HQ LOGIC
-    // -----------------------------------------------------------------------
     const selectedHQ = document.getElementById("hqFilter").value.toLowerCase();
     let finalCLICount = 0;
 
@@ -489,7 +499,6 @@
     }
 
     document.getElementById("totalCLI").textContent = finalCLICount;
-    // -----------------------------------------------------------------------
 
     const changed = data.filter(x => x.history.hq.length > 1 || x.history.cli.length > 1 || x.history.crewId.length > 1).length;
 
@@ -512,7 +521,6 @@
   // CREW TYPE COUNT
   // ==========================
   function getLPCount(list){ return list.filter(x => ["LPM","LPP","LPG"].includes(x.latest.crewType)).length; }
-  // Fixed SHT mapping alignment
   function getSHTCount(list){ return list.filter(x => ["SHT","SSHT"].includes(x.latest.crewType)).length; }
   function getALPCount(list){ return list.filter(x => ["ALP","SALP"].includes(x.latest.crewType)).length; }
 
@@ -530,11 +538,7 @@
       cliMap[cli].push(item);
     });
 
-    Object.keys(cliMap).sort((a,b)=>{
-      const hqA = cliMap[a].reduce((max,x,i,arr)=> arr.filter(y=> y.latest.hq===x.latest.hq).length > arr.filter(y=> y.latest.hq===max).length ? x.latest.hq : max, cliMap[a][0].latest.hq).toLowerCase();
-      const hqB = cliMap[b].reduce((max,x,i,arr)=> arr.filter(y=> y.latest.hq===x.latest.hq).length > arr.filter(y=> y.latest.hq===max).length ? x.latest.hq : max, cliMap[b][0].latest.hq).toLowerCase();
-      return hqA.localeCompare(hqB);
-    }).forEach(cli => {
+    Object.keys(cliMap).sort((a,b)=> a.localeCompare(b)).forEach(cli => {
       const crewList = cliMap[cli];
       const totalCrew = crewList.length;
       const lp = getLPCount(crewList);
@@ -554,7 +558,7 @@
           <div class="cli-total">
             Total : ${totalCrew} &nbsp;|&nbsp; LP : ${lp} &nbsp;|&nbsp; SHT : ${sht} &nbsp;|&nbsp; ALP : ${alp}
             ${tempCrewCount > 0 ? `
-              <div style="margin-top:6px; color:#dc2626; font-weight:700; font-size:11px;">
+              <div style="margin-top:6px; color:#fecaca; font-weight:700; font-size:11px;">
                 (${tempCrewCount} Temporary Crew Allotted)
               </div>
             ` : ""}
@@ -671,6 +675,27 @@
     `;
   }
 
+  // Safe helper to open Temporary Crew Details popup on clicking link under CLI NAME
+  function openTempCrewPopup(cliIndex) {
+    const cliNames = Object.keys(currentCLIMapStore).sort((a,b) => a.localeCompare(b));
+    const cli = cliNames[cliIndex];
+    if (!cli || !currentCLIMapStore[cli]) return;
+
+    const list = currentCLIMapStore[cli];
+    const tempCrewList = list
+      .filter(x => (x.latest.allotmentType || "").toLowerCase() === "temporary")
+      .map(x => ({
+        name: x.latest.crewName,
+        id: x.latest.crewId,
+        desg: x.latest.crewType,
+        grade: x.latest.crewGrade,
+        hq: x.latest.hq,
+        originalCLI: x.latest.originalCLI || "-"
+      }));
+
+    showTemporaryCrewPopup(cli, tempCrewList);
+  }
+
   function renderCLISummary(){
     const selectedHQ = document.getElementById("hqFilter").value.toLowerCase();
     let baseData = latestProcessedCrew;
@@ -718,6 +743,9 @@
       cliMap[cli].push(item);
     });
 
+    currentCLIMapStore = cliMap;
+    const sortedCLIs = Object.keys(cliMap).sort((a,b) => a.localeCompare(b));
+
     let html = `
       <div style="display:flex; gap:8px; margin-bottom:10px;">
         <button onclick="switchCLITable('grade')" id="gradeBtn" style="padding:8px 14px; border:none; border-radius:8px; background:var(--primary); color:white; font-weight:700; cursor:pointer; transition:0.3s;">Grade Wise</button>
@@ -742,11 +770,7 @@
         </tr>
     `;
 
-    Object.keys(cliMap).sort((a,b)=>{
-      const hqA = cliMap[a].reduce((max,x,i,arr)=> arr.filter(y=> y.latest.hq===x.latest.hq).length > arr.filter(y=> y.latest.hq===max).length ? x.latest.hq : max, cliMap[a][0].latest.hq).toLowerCase();
-      const hqB = cliMap[b].reduce((max,x,i,arr)=> arr.filter(y=> y.latest.hq===x.latest.hq).length > arr.filter(y=> y.latest.hq===max).length ? x.latest.hq : max, cliMap[b][0].latest.hq).toLowerCase();
-      return hqA.localeCompare(hqB);
-    }).forEach(cli => {
+    sortedCLIs.forEach((cli, cliIndex) => {
       const list = cliMap[cli];
       const hqCount = {};
 
@@ -817,9 +841,9 @@
       <tr>
         <td>
           ${cli}
-          ${list.some(x => (x.latest.allotmentType || "").toLowerCase() === "temporary") ? `
-            <div style="margin-top:4px; font-size:10px; font-weight:700; color:#dc2626;">
-              <span onclick='showTemporaryCrewPopup("${cli}", ${JSON.stringify(list.filter(x => (x.latest.allotmentType || "").toLowerCase() === "temporary").map(x => ({name: x.latest.crewName, id: x.latest.crewId, desg: x.latest.crewType, grade: x.latest.crewGrade, originalCLI: x.latest.originalCLI || "-"})))}' style="cursor:pointer; text-decoration:underline;">
+          ${tempCount > 0 ? `
+            <div style="margin-top:4px; font-size:10px;">
+              <span class="temp-cli-link" onclick="openTempCrewPopup(${cliIndex})">
                 (${tempCount} Crew Temporary Allotment - ${getTemporaryBreakdown(list, "grade")})
               </span>
             </div>` : ""}
@@ -855,11 +879,7 @@
         <tr><th>LP TOTAL</th><th>LPM</th><th>LPP</th><th>LPG</th></tr>
     `;
 
-    Object.keys(cliMap).sort((a,b)=>{
-      const hqA = cliMap[a].reduce((max,x,i,arr)=> arr.filter(y=> y.latest.hq===x.latest.hq).length > arr.filter(y=> y.latest.hq===max).length ? x.latest.hq : max, cliMap[a][0].latest.hq).toLowerCase();
-      const hqB = cliMap[b].reduce((max,x,i,arr)=> arr.filter(y=> y.latest.hq===x.latest.hq).length > arr.filter(y=> y.latest.hq===max).length ? x.latest.hq : max, cliMap[b][0].latest.hq).toLowerCase();
-      return hqA.localeCompare(hqB);
-    }).forEach(cli => {
+    sortedCLIs.forEach((cli, cliIndex) => {
       const list = cliMap[cli];
       const hqCount = {};
 
@@ -929,9 +949,9 @@
       <tr>
         <td>
           ${cli}
-          ${list.some(x => (x.latest.allotmentType || "").toLowerCase() === "temporary") ? `
-            <div style="margin-top:4px; font-size:10px; font-weight:700; color:#dc2626;">
-              <span onclick='showTemporaryCrewPopup("${cli}", ${JSON.stringify(list.filter(x => (x.latest.allotmentType || "").toLowerCase() === "temporary").map(x => ({name: x.latest.crewName, id: x.latest.crewId, desg: x.latest.crewType, grade: x.latest.crewGrade, originalCLI: x.latest.originalCLI || "-"})))}' style="cursor:pointer; text-decoration:underline;">
+          ${tempCount > 0 ? `
+            <div style="margin-top:4px; font-size:10px;">
+              <span class="temp-cli-link" onclick="openTempCrewPopup(${cliIndex})">
                 (${tempCount} Crew Temporary Allotment - ${getTemporaryBreakdown(list, "category")})
               </span>
             </div>` : ""}
@@ -963,11 +983,25 @@
   function buildPreviousList(currentList, incomingList){
     return currentList
       .filter(x => !incomingList.some(y => y.includes(x.latest.crewName)))
-      .map(x => ({ name: x.latest.crewName, id: x.latest.crewId, hq: x.latest.hq, allotment: x.latest.allotmentType }));
+      .map(x => ({
+        name: x.latest.crewName,
+        id: x.latest.crewId,
+        desg: x.latest.crewType,
+        grade: x.latest.crewGrade,
+        hq: x.latest.hq,
+        allotment: x.latest.allotmentType
+      }));
   }
 
   function buildCurrentList(currentList){
-    return currentList.map(x => ({ name: x.latest.crewName, id: x.latest.crewId, hq: x.latest.hq, allotment: x.latest.allotmentType }));
+    return currentList.map(x => ({
+      name: x.latest.crewName,
+      id: x.latest.crewId,
+      desg: x.latest.crewType,
+      grade: x.latest.crewGrade,
+      hq: x.latest.hq,
+      allotment: x.latest.allotmentType
+    }));
   }
 
   // ==========================
@@ -991,27 +1025,21 @@
     return Object.entries(countMap).map(([k,v]) => `${v} ${k}`).join(", ");
   }
 
- // =========================================================================
-  // FILTER DATA (FIXED FOR PERFECT ALL-HEADQUARTER SYNC WITH SUMMARY TABLE)
-  // =========================================================================
+  // ==========================
+  // FILTER DATA
+  // ==========================
   function filterData(){
     const selectedHQ = document.getElementById("hqFilter").value.toLowerCase();
     const search = document.getElementById("searchBox").value.toLowerCase();
     
     let baseData = latestProcessedCrew;
-
-    // 1. Sabse pehle valid crew types ka array define karein jo table boundaries se match kare
     const validCrewTypes = ["LPM", "LPP", "LPG", "SHT", "SSHT", "ALP", "SALP"];
-
-    // 2. Global application data ko strictly filter karein (Chahe ALL ho ya specific HQ)
     baseData = baseData.filter(x => validCrewTypes.includes(x.latest.crewType));
 
-    // 3. Agar specific Headquarters select kiya gaya hai, toh HQ wise bhi filter karein
     if(selectedHQ){
       baseData = baseData.filter(x => (x.latest.hq || "").toLowerCase() === selectedHQ);
     }
 
-    // 4. Search Box functionality ko dynamically apply karein
     const filtered = baseData.filter(item => {
       return item.latest.crewName.toLowerCase().includes(search) || 
              item.latest.empCode.toLowerCase().includes(search) || 
@@ -1034,20 +1062,18 @@
   fetchData();
   setInterval(()=>{ fetchData(); },60000);
 
-  // =========================================================================
-  // DETECT DATE WISE CHANGES (FIXED FOR STRICT ALL-TIME NEW CREW & NEW CLI)
-  // =========================================================================
+  // ==========================
+  // DETECT DATE WISE CHANGES
+  // ==========================
   function detectDateWiseChanges(records){
     missingCrew = []; newCrew = []; missingCLI = []; newCLI = [];
 
-    // 1. Sabse pehle tareekho (dates) ka pata lagayein taaki pata chale latest update kab hua
     const allDates = [...new Set(records.map(x => x[8]))]
       .filter(Boolean)
       .sort((a,b) => new Date(a) - new Date(b));
 
     if(allDates.length === 0) return;
 
-    // Sabsay aakhri tareekh (Latest Date) ko nikalen
     const latestDate = allDates[allDates.length - 1];
 
     const latestRecordMap = {};
@@ -1061,7 +1087,6 @@
       .filter(row => (row[11] || "ACTIVE").toUpperCase() === "ACTIVE")
       .map(row => row[4]);
 
-    // Categories array for restriction alignment
     const validCrewTypes = ["LPM", "LPP", "LPG", "SHT", "SSHT", "ALP", "SALP"];
     
     latestProcessedCrew = processedCrew.filter(x => 
@@ -1069,7 +1094,6 @@
       validCrewTypes.includes(x.latest.crewType)
     );
 
-    // 2. INACTIVE Crew population
     Object.values(latestRecordMap).forEach(row => {
       if((row[11] || "ACTIVE").toUpperCase() === "INACTIVE") {
         missingCrew.push({
@@ -1078,15 +1102,10 @@
       }
     });
 
-    // 3. MASTER INACTIVE CLI DETECTION LOGIC
     const allTimeCLIs = new Set(records.map(row => row[6]).filter(Boolean));
     const activeLatestCLISet = new Set(latestProcessedCrew.map(x => x.latest.cliName).filter(Boolean));
     missingCLI = [...allTimeCLIs].filter(cli => !activeLatestCLISet.has(cli));
 
-    // =======================================================================
-    // 4. FIXED: STRICT ALL-TIME NEW CREW DETECTION LOGIC
-    // =======================================================================
-    // Pata lagayein ki latest date se pehle sheet mein kaun-kaun se EMP Codes the
     const pastEmpSet = new Set();
     records.forEach(row => {
       if(row[8] !== latestDate && row[4]) {
@@ -1094,17 +1113,11 @@
       }
     });
 
-    // New Crew sirf wahi hai jiska EMP Code past database mein bilkul nahi tha, 
-    // par ab latest date par entry hui hai aur wo ACTIVE bhi hai.
     newCrew = latestProcessedCrew.filter(x => 
       x.latest.updateDate === latestDate && 
       !pastEmpSet.has(x.latest.empCode)
     );
 
-    // =======================================================================
-    // 5. FIXED: STRICT ALL-TIME NEW CLI DETECTION LOGIC
-    // =======================================================================
-    // Pata lagayein ki latest date se pehle sheet mein kaun-kaun se CLIs available the
     const pastCLISet = new Set();
     records.forEach(row => {
       if(row[8] !== latestDate && row[6]) {
@@ -1112,7 +1125,6 @@
       }
     });
 
-    // Latest date par aane wale unique active CLIs ko nikalen
     const latestActiveCLIs = new Set(
       latestProcessedCrew
         .filter(x => x.latest.updateDate === latestDate)
@@ -1120,10 +1132,9 @@
         .filter(Boolean)
     );
 
-    // New CLI sirf wahi hai jo past records mein bilkul nahi tha, par ab pehli baar aaya hai
     newCLI = [...latestActiveCLIs].filter(cli => !pastCLISet.has(cli));
-    // =======================================================================
   }
+
   function showCrewPopup(title, crewList){
     document.getElementById("crewPopup").style.display = "flex";
     document.getElementById("popupTitle").innerHTML = title;
@@ -1136,16 +1147,21 @@
     };
   });
 
-  function createCrewTable(title, data, bgColor){
+  function createCrewTable(title, data, bgColor, showDownloadBtn = false){
     if(data.length === 0) return "";
     let table = `
       <div style="margin-bottom:18px;">
-        <div style="font-size:16px; font-weight:700; margin-bottom:8px;">${title}</div>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+          <div style="font-size:16px; font-weight:700;">${title} (${data.length})</div>
+          ${showDownloadBtn ? `<button id="downloadCurrentCLICrewBtn" style="background: var(--success); color: white; border: none; padding: 7px 14px; border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 12px;">📥 Download Excel</button>` : ""}
+        </div>
         <table style="width:100%; border-collapse:collapse; background:${bgColor};">
           <tr>
             <th style="border:1px solid black;padding:8px;">#</th>
             <th style="border:1px solid black;padding:8px;">Name</th>
             <th style="border:1px solid black;padding:8px;">Crew ID</th>
+            <th style="border:1px solid black;padding:8px;">DESG</th>
+            <th style="border:1px solid black;padding:8px;">Grade</th>
             <th style="border:1px solid black;padding:8px;">HQ</th>
             <th style="border:1px solid black;padding:8px;">Allotment</th>
           </tr>
@@ -1155,8 +1171,10 @@
       table += `
         <tr>
           <td style="border:1px solid black;padding:6px;text-align:center;">${index + 1}</td>
-          <td style="border:1px solid black;padding:6px;">${x.name}</td>
+          <td style="border:1px solid black;padding:6px;text-align:left;">${x.name}</td>
           <td style="border:1px solid black;padding:6px;">${x.id}</td>
+          <td style="border:1px solid black;padding:6px;">${x.desg || "-"}</td>
+          <td style="border:1px solid black;padding:6px;">${x.grade || "-"}</td>
           <td style="border:1px solid black;padding:6px;">${x.hq}</td>
           <td style="border:1px solid black;padding:6px; color:${color}; font-weight:700;">${x.allotment || "Permanent"}</td>
         </tr>`;
@@ -1168,8 +1186,8 @@
   function showChangePopup(title, incoming, outgoing, previousList, currentList){
     document.getElementById("crewPopup").style.display = "flex";
     let html = "";
-    html += createCrewTable("Previous Crew", previousList, "#fef2f2");
-    html += createCrewTable("Current Crew", currentList, "#f0fdf4");
+    html += createCrewTable("Previous Crew", previousList, "#fef2f2", false);
+    html += createCrewTable("Current Crew", currentList, "#f0fdf4", true);
 
     if(incoming.length > 0){
       html += `
@@ -1185,6 +1203,25 @@
     }
     document.getElementById("popupTitle").innerHTML = title;
     document.getElementById("popupList").innerHTML = html;
+
+    const downloadBtn = document.getElementById("downloadCurrentCLICrewBtn");
+    if(downloadBtn){
+      downloadBtn.onclick = function() {
+        let csvContent = "\uFEFF#,Crew Name,Crew ID,DESG,Grade,HQ,Allotment Type\n";
+        currentList.forEach((c, idx) => {
+          csvContent += `"${idx + 1}","${c.name}","${c.id}","${c.desg || '-'}","${c.grade || '-'}","${c.hq}","${c.allotment || 'Permanent'}"\n`;
+        });
+        const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.setAttribute("href", url);
+        link.setAttribute("download", `${title.replace(/\s+/g, '_')}_Current_Crew.csv`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+      };
+    }
   }
        
   function showMissingCrewPopup(){
@@ -1239,15 +1276,19 @@
 
   function showTemporaryCrewPopup(cli, crewList){
     document.getElementById("crewPopup").style.display = "flex";
-    document.getElementById("popupTitle").innerHTML = `${cli} Temporary Crew Details`;
+    document.getElementById("popupTitle").innerHTML = `${cli} - Temporary Crew Details (${crewList.length})`;
     let html = `
+      <div style="margin-bottom: 12px; display: flex; justify-content: flex-end;">
+        <button id="downloadCLITempCrewBtn" style="background: var(--success); color: white; border: none; padding: 7px 14px; border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 12px;">📥 Download Excel</button>
+      </div>
       <table style="width:100%; border-collapse:collapse;">
         <tr>
           <th style="border:1px solid black;padding:8px;">#</th>
           <th style="border:1px solid black;padding:8px;">Crew Name</th>
           <th style="border:1px solid black;padding:8px;">Crew ID</th>
-          <th style="border:1px solid black;padding:8px;">Designation</th>
+          <th style="border:1px solid black;padding:8px;">DESG</th>
           <th style="border:1px solid black;padding:8px;">Grade</th>
+          <th style="border:1px solid black;padding:8px;">HQ</th>
           <th style="border:1px solid black;padding:8px;">Original CLI</th>
         </tr>
     `;
@@ -1255,15 +1296,35 @@
       html += `
         <tr>
           <td style="border:1px solid black;padding:6px;text-align:center;">${index + 1}</td>
-          <td style="border:1px solid black;padding:6px;">${x.name}</td>
+          <td style="border:1px solid black;padding:6px;text-align:left;">${x.name}</td>
           <td style="border:1px solid black;padding:6px;">${x.id}</td>
           <td style="border:1px solid black;padding:6px;">${x.desg}</td>
           <td style="border:1px solid black;padding:6px;">${x.grade}</td>
+          <td style="border:1px solid black;padding:6px;">${x.hq || "-"}</td>
           <td style="border:1px solid black;padding:6px; font-weight:700; color:#dc2626;">${x.originalCLI}</td>
         </tr>`;
     });
     html += `</table>`;
     document.getElementById("popupList").innerHTML = html;
+
+    const btn = document.getElementById("downloadCLITempCrewBtn");
+    if (btn) {
+      btn.onclick = function() {
+        let csvContent = "\uFEFF#,Crew Name,Crew ID,DESG,Grade,HQ,Current CLI,Original CLI\n";
+        crewList.forEach((c, idx) => {
+          csvContent += `"${idx + 1}","${c.name}","${c.id}","${c.desg}","${c.grade}","${c.hq || '-'}","${cli}","${c.originalCLI}"\n`;
+        });
+        const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.setAttribute("href", url);
+        link.setAttribute("download", `${cli.replace(/\s+/g, '_')}_Temporary_Crew.csv`);
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+      };
+    }
   }
 
   function showTemporarySummaryPopup(){
@@ -1314,7 +1375,13 @@
       const gradeMatch = specificGrade ? x.latest.crewGrade === specificGrade : true;
       return typeMatch && gradeMatch;
     }).map(x => ({
-      name: x.latest.crewName, id: x.latest.crewId, type: x.latest.crewType, grade: x.latest.crewGrade, hq: x.latest.hq, cli: x.latest.cliName, allotment: x.latest.allotmentType || "Permanent"
+      name: x.latest.crewName,
+      id: x.latest.crewId,
+      type: x.latest.crewType,
+      grade: x.latest.crewGrade,
+      hq: x.latest.hq,
+      cli: x.latest.cliName,
+      allotment: x.latest.allotmentType || "Permanent"
     }));
 
     if (filteredCrew.length === 0) {
@@ -1322,9 +1389,16 @@
       return;
     }
 
+    const permCount = filteredCrew.filter(c => c.allotment.toLowerCase() === "permanent").length;
+    const tempCount = filteredCrew.filter(c => c.allotment.toLowerCase() === "temporary").length;
+
     let html = `
-      <div style="margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center;">
-        <span style="font-weight: 600; color: var(--text-muted);">Total Count: ${filteredCrew.length}</span>
+      <div style="margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
+        <div style="font-weight: 700; font-size: 13px;">
+          <span style="color: var(--text-muted);">Total: ${filteredCrew.length}</span> &nbsp;|&nbsp;
+          <span style="color: #16a34a;">Permanent: ${permCount}</span> &nbsp;|&nbsp;
+          <span style="color: #dc2626;">Temporary: ${tempCount}</span>
+        </div>
         <button id="downloadExcelBtn" style="background: var(--success); color: white; border: none; padding: 8px 16px; border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 12px;">📥 Download Excel</button>
       </div>
       <table style="width:100%; border-collapse:collapse; margin-top: 10px;">
@@ -1336,10 +1410,12 @@
           <th style="border:1px solid black; padding:6px;">Grade</th>
           <th style="border:1px solid black; padding:6px;">HQ</th>
           <th style="border:1px solid black; padding:6px;">CLI Name</th>
+          <th style="border:1px solid black; padding:6px;">Allotment</th>
         </tr>
     `;
 
     filteredCrew.forEach((c, idx) => {
+      const allotColor = c.allotment.toLowerCase() === "temporary" ? "#dc2626" : "#16a34a";
       html += `
         <tr>
           <td style="border:1px solid black; padding:6px; text-align:center;">${idx + 1}</td>
@@ -1349,6 +1425,7 @@
           <td style="border:1px solid black; padding:6px;">${c.grade}</td>
           <td style="border:1px solid black; padding:6px;">${c.hq}</td>
           <td style="border:1px solid black; padding:6px; text-align:left;">${c.cli}</td>
+          <td style="border:1px solid black; padding:6px; color:${allotColor}; font-weight:700;">${c.allotment}</td>
         </tr>`;
     });
     html += `</table>`;
